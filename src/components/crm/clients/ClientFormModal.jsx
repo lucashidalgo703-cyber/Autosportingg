@@ -6,8 +6,9 @@ import { useAuth } from '../../../context/AuthContext';
 import { ROLES } from '../../../utils/adminPermissions';
 
 export default function ClientFormModal({ isOpen, onClose, onSave, client = null }) {
-    const { user } = useAuth();
+    const { user, token } = useAuth();
     const needsApproval = !client && user?.role === ROLES.VENTAS;
+    const requestingUserId = user?._id || user?.id || user?.userId || '';
     const submissionKey = useRef(null);
     useEffect(() => { if (isOpen) submissionKey.current = crypto.randomUUID(); }, [isOpen]);
     const [formData, setFormData] = useState({
@@ -22,7 +23,7 @@ export default function ClientFormModal({ isOpen, onClose, onSave, client = null
         type: 'potencial',
         source: 'otro',
         status: 'activo',
-        assignee: '',
+        assignedTo: '',
         reason: 'lead_digital',
         pipelineStage: 'nuevo',
         vehicleOfInterest: '',
@@ -38,6 +39,38 @@ export default function ClientFormModal({ isOpen, onClose, onSave, client = null
     
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [duplicateWarning, setDuplicateWarning] = useState(null);
+    const [assignees, setAssignees] = useState([]);
+    const [loadingAssignees, setLoadingAssignees] = useState(false);
+    const [assigneesError, setAssigneesError] = useState(null);
+    const [assigneesRetry, setAssigneesRetry] = useState(0);
+    const currentAssigneeId = client?.assignedTo?._id || client?.assignedTo || (needsApproval ? requestingUserId : '');
+    const currentAssigneeName = client?.assignedTo?.name || client?.assignedTo?.email || (needsApproval ? user?.name || user?.username || user?.email : '') || 'Vendedor actual';
+
+    useEffect(() => {
+        if (!isOpen || !token) return;
+        const controller = new AbortController();
+        setLoadingAssignees(true);
+        setAssigneesError(null);
+        setAssignees([]);
+        const loadAssignees = async () => {
+            try {
+                const response = await fetch('/api/admin/users/active', {
+                    headers: { Authorization: `Bearer ${token}` },
+                    signal: controller.signal
+                });
+                if (!response.ok) throw new Error('No se pudieron cargar los vendedores. Reintentá para elegir uno.');
+                const data = await response.json();
+                if (!Array.isArray(data)) throw new Error('No se pudieron cargar los vendedores. Reintentá para elegir uno.');
+                if (!controller.signal.aborted) setAssignees(data.filter(person => person?._id));
+            } catch (error) {
+                if (!controller.signal.aborted) setAssigneesError(error.message);
+            } finally {
+                if (!controller.signal.aborted) setLoadingAssignees(false);
+            }
+        };
+        void loadAssignees();
+        return () => controller.abort();
+    }, [isOpen, token, assigneesRetry]);
 
     useEffect(() => {
         if (client) {
@@ -53,7 +86,7 @@ export default function ClientFormModal({ isOpen, onClose, onSave, client = null
                 type: client.type || 'potencial',
                 source: client.source || 'otro',
                 status: client.status || 'activo',
-                assignee: client.assignee || '',
+                assignedTo: client.assignedTo?._id || client.assignedTo || '',
                 reason: client.reason || 'lead_digital',
                 pipelineStage: client.pipelineStage || 'nuevo',
                 vehicleOfInterest: client.vehicleOfInterest || '',
@@ -71,12 +104,12 @@ export default function ClientFormModal({ isOpen, onClose, onSave, client = null
                 firstName: '', lastName: '', phone: '', email: '', dniCuit: '',
                 locality: '', province: '', address: '',
                 type: 'potencial', source: 'otro', status: 'activo', 
-                assignee: '', reason: 'lead_digital', pipelineStage: 'nuevo', 
+                assignedTo: needsApproval ? requestingUserId : '', reason: 'lead_digital', pipelineStage: 'nuevo',
                 vehicleOfInterest: '', description: '', brand: '', model: '', 
                 currency: 'USD', maxBudget: '', yearFrom: '', yearTo: '', notes: ''
             });
         }
-    }, [client, isOpen]);
+    }, [client, isOpen, needsApproval, requestingUserId]);
 
     useEffect(() => {
         const checkDuplicate = async () => {
@@ -307,11 +340,14 @@ export default function ClientFormModal({ isOpen, onClose, onSave, client = null
                                     </select>
                                 </div>
                                 <div>
-                                    <label htmlFor="assignee" className="block text-xs text-crm-fg-muted mb-1">Vendedor asignado</label>
-                                    <select id="assignee" name="assignee" aria-label="Vendedor asignado al cliente" value={formData.assignee} onChange={handleChange} className="w-full bg-crm-bg border border-crm-border rounded-lg px-3 py-2 text-crm-fg focus:outline-none focus:border-crm-red focus:ring-1 focus:ring-crm-red">
-                                        <option value="">— Sin vendedor —</option>
-                                        <option value="vendedor1">Vendedor 1</option>
+                                    <label htmlFor="assignedTo" className="block text-xs text-crm-fg-muted mb-1">Vendedor asignado</label>
+                                    <select id="assignedTo" name="assignedTo" aria-label="Vendedor asignado al cliente" value={formData.assignedTo} onChange={handleChange} disabled={needsApproval || loadingAssignees || Boolean(assigneesError)} aria-busy={loadingAssignees} className="w-full bg-crm-bg border border-crm-border rounded-lg px-3 py-2 text-crm-fg focus:outline-none focus:border-crm-red focus:ring-1 focus:ring-crm-red disabled:opacity-60">
+                                        <option value="">{loadingAssignees ? 'Cargando vendedores…' : '— Sin vendedor —'}</option>
+                                        {currentAssigneeId && !assignees.some(person => person._id === currentAssigneeId) && <option value={currentAssigneeId} disabled>{currentAssigneeName} (actual)</option>}
+                                        {assignees.map(person => <option key={person._id} value={person._id}>{person.name || person.email}</option>)}
                                     </select>
+                                    {needsApproval && <p className="mt-2 text-xs text-crm-fg-muted">La solicitud de alta queda asignada al vendedor que la envía.</p>}
+                                    {assigneesError && <div role="alert" className="mt-2 space-y-1 text-xs text-red-300"><p className="m-0">{assigneesError}</p><button type="button" onClick={() => setAssigneesRetry(value => value + 1)} className="font-semibold text-red-300 underline hover:text-red-200">Reintentar carga de vendedores</button></div>}
                                 </div>
                             </div>
                         </div>

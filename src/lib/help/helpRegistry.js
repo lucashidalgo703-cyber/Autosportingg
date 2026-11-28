@@ -195,6 +195,7 @@ export const helpRegistry = [
         summary: 'Mantené tu cartera de contactos al día y registrá todas sus interacciones.',
         steps: [
             { title: 'Alta de cliente', body: 'Desde la grilla, hacé clic en "Nuevo Cliente". Cargá nombre, teléfono y correo.' },
+            { title: 'Asignar vendedor', body: 'En Nuevo Cliente o Editar Cliente, elegí un usuario activo en Vendedor asignado y guardá el cliente. La selección se conserva al volver a abrirlo. Usá Sin vendedor para quitar la asignación. Las solicitudes de alta de vendedores conservan la asignación al solicitante. Si la lista no carga, tocá Reintentar carga de vendedores.' },
             { title: 'Historial', body: 'Entrá a la ficha del cliente para ver todo: llamadas, ventas previas y notas.' },
             { title: 'Vehículo de interés', body: 'Asignale qué auto está buscando para poder filtrarlo luego.' },
             { title: 'Duplicados', body: 'El sistema te va a avisar si intentás cargar un DNI o celular que ya existe.' }
