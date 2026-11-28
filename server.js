@@ -6,7 +6,7 @@ import { operationalSales, operationalSale, updateOperationalSale } from './src/
 import { recordCrmCollection, payInstallmentAtomic } from './src/services/collectionRecordingService.js';
 import CollectionRecordingOperation from './src/models/CollectionRecordingOperation.js';
 import BuyerPaymentProof from './src/models/BuyerPaymentProof.js';
-import { isGestoriaCollection, remainingAppliedDeposit } from './src/utils/collectionDestination.js';
+import { isGestoriaCollection, saleDepositSummary } from './src/utils/collectionDestination.js';
 import { computeCommissionAmount, computeSaleProfit, validateCommissionPercent, parseDecimal, roundMoney } from './src/utils/saleCommercial.js';
 import { resolveCarImageUpdate } from './src/utils/carImageOrder.js';
 import { getStockPublication, getStockPublicationCar, stockPublicationDto, updateStockImages, updateStockPublication, getCatalogOrder, updateCatalogOrder } from './src/services/stockPublicationService.js';
@@ -4987,12 +4987,11 @@ async function buildPopulatedSaleResponse(saleId, reqUser) {
         module: 'crm_v2'
     }).lean();
 
-    let netoCobrado = 0;
-    let depositApplied = 0;
-    if (sale.depositAppliedCurrency === sale.saleCurrency && sale.depositAppliedAmount) {
-        depositApplied = sale.depositAppliedAmount;
-        netoCobrado += remainingAppliedDeposit(sale, transactions);
-    }
+    const depositSummary = saleDepositSummary(sale, transactions);
+    const depositApplied = depositSummary.appliedDeposit;
+    // Retain known collections for historical records with no rate; their pending
+    // balance remains unknown until the missing conversion is recorded.
+    let netoCobrado = (depositSummary.remainingAppliedDeposit ?? 0) + (depositSummary.foreignDepositCollections ?? 0);
 
     transactions.forEach(tx => {
         if (tx.currency === sale.saleCurrency && !isGestoriaCollection(tx)) {
@@ -5003,7 +5002,7 @@ async function buildPopulatedSaleResponse(saleId, reqUser) {
 
     const tradeInValue = sale.tradeInTotalAmount || 0;
     const totalToCollect = Math.max(0, sale.salePrice - tradeInValue);
-    const pendingBalance = totalToCollect - netoCobrado;
+    const pendingBalance = depositSummary.missingExchangeRate ? null : roundMoney(totalToCollect - netoCobrado);
 
     let collectionStatus = 'sin_cobro';
     if (netoCobrado >= totalToCollect) {
@@ -5015,6 +5014,7 @@ async function buildPopulatedSaleResponse(saleId, reqUser) {
     if (totalToCollect === 0 && netoCobrado === 0) {
         collectionStatus = 'cobrada';
     }
+    if (depositSummary.missingExchangeRate) collectionStatus = 'cotizacion_pendiente';
 
     const saleObj = sale.toObject();
     saleObj.finance = {
@@ -5022,6 +5022,7 @@ async function buildPopulatedSaleResponse(saleId, reqUser) {
         pendingBalance,
         collectionStatus,
         depositApplied,
+        missingExchangeRate: depositSummary.missingExchangeRate,
         tradeInValue,
         totalToCollect
     };
@@ -5152,13 +5153,9 @@ app.get('/api/admin/sales', authenticateToken, requirePermission(PERMISSIONS.VEN
 
         const salesWithFinance = sales.map(sale => {
             const saleTxs = txsBySale[String(sale._id)] || [];
-            let netoCobrado = 0;
-
-            let depositApplied = 0;
-            if (sale.depositAppliedCurrency === sale.saleCurrency && sale.depositAppliedAmount) {
-                depositApplied = sale.depositAppliedAmount;
-                netoCobrado += remainingAppliedDeposit(sale, saleTxs);
-            }
+            const depositSummary = saleDepositSummary(sale, saleTxs);
+            const depositApplied = depositSummary.appliedDeposit;
+            let netoCobrado = (depositSummary.remainingAppliedDeposit ?? 0) + (depositSummary.foreignDepositCollections ?? 0);
 
             saleTxs.forEach(tx => {
                 if (tx.currency === sale.saleCurrency && !isGestoriaCollection(tx)) {
@@ -5169,7 +5166,7 @@ app.get('/api/admin/sales', authenticateToken, requirePermission(PERMISSIONS.VEN
 
             const tradeInValue = sale.tradeInTotalAmount || 0;
             const totalToCollect = Math.max(0, sale.salePrice - tradeInValue);
-            const pendingBalance = totalToCollect - netoCobrado;
+            const pendingBalance = depositSummary.missingExchangeRate ? null : roundMoney(totalToCollect - netoCobrado);
 
             let collectionStatus = 'sin_cobro';
             if (netoCobrado >= totalToCollect) {
@@ -5181,12 +5178,14 @@ app.get('/api/admin/sales', authenticateToken, requirePermission(PERMISSIONS.VEN
             if (totalToCollect === 0 && netoCobrado === 0) {
                 collectionStatus = 'cobrada';
             }
+            if (depositSummary.missingExchangeRate) collectionStatus = 'cotizacion_pendiente';
 
             sale.finance = {
                 netoCobrado,
                 pendingBalance,
                 collectionStatus,
                 depositApplied,
+                missingExchangeRate: depositSummary.missingExchangeRate,
                 tradeInValue,
                 totalToCollect
             };
@@ -6003,7 +6002,7 @@ const calculateSaleTradeInAmounts = (sale, tradeIns = sale.tradeIns || []) => {
 app.patch('/api/admin/sales/:id/trade-ins', authenticateToken, requirePermission(PERMISSIONS.VENTAS_WRITE), async (req, res) => {
     try {
         await connectDB();
-        const { tradeIns, paymentBreakdown } = req.body;
+        const { tradeIns, paymentBreakdown, exchangeRate } = req.body;
 
         const sale = await Sale.findById(req.params.id);
         if (!sale) return res.status(404).json({ error: 'Sale not found' });
@@ -6019,6 +6018,21 @@ app.patch('/api/admin/sales/:id/trade-ins', authenticateToken, requirePermission
             return res.status(400).json({ error: 'Enviá la lista de vehículos recibidos en permuta.' });
         }
 
+        let nextExchangeRate = sale.exchangeRate;
+        if (exchangeRate !== undefined) {
+            const parsedRate = typeof exchangeRate === 'number' || typeof exchangeRate === 'string' ? parseDecimal(exchangeRate) : NaN;
+            const normalizedRate = roundMoney(parsedRate);
+            if (!Number.isFinite(parsedRate) || parsedRate <= 0 || !Number.isFinite(normalizedRate) || normalizedRate <= 0) {
+                invalidTradeIn('Ingresá una cotización ARS por USD mayor a cero para el dólar tomado.');
+            }
+            nextExchangeRate = normalizedRate;
+        }
+        const previousExchangeRate = sale.exchangeRate;
+        const valuationSnapshot = items => items.map(item => ({
+            brand: item.brand, model: item.model, year: item.year,
+            estimatedValue: item.estimatedValue, currency: item.currency
+        }));
+        const previousValuations = valuationSnapshot(sale.tradeIns);
         const existingById = new Map(sale.tradeIns.map(item => [String(item._id), item.toObject()]));
         const seenIds = new Set();
         const nextTradeIns = tradeIns.map((item, index) => {
@@ -6069,20 +6083,37 @@ app.patch('/api/admin/sales/:id/trade-ins', authenticateToken, requirePermission
             }
             return normalized;
         });
-        const { tradeInTotalAmount, balanceAfterTradeIn } = calculateSaleTradeInAmounts(sale, nextTradeIns);
+        const { tradeInTotalAmount, balanceAfterTradeIn } = calculateSaleTradeInAmounts({ ...sale.toObject(), exchangeRate: nextExchangeRate }, nextTradeIns);
         sale.tradeIns = nextTradeIns;
+        sale.exchangeRate = nextExchangeRate;
         sale.tradeInTotalAmount = tradeInTotalAmount;
         sale.balanceAfterTradeIn = balanceAfterTradeIn;
         if (paymentBreakdown !== undefined) sale.paymentBreakdown = paymentBreakdown;
+        sale.updatedBy = user;
 
         if (!sale.saleAuditLog) sale.saleAuditLog = [];
+        if (nextExchangeRate !== previousExchangeRate) {
+            sale.saleAuditLog.push({
+                action: 'COTIZACION_ACTUALIZADA', field: 'exchangeRate',
+                oldValue: previousExchangeRate ?? null, newValue: nextExchangeRate,
+                details: `Dólar tomado para las permutas: 1 USD = ${nextExchangeRate} ARS.`,
+                user, source: 'CRM_V2'
+            });
+        }
         sale.saleAuditLog.push({
             action: 'VEHICULOS_RECIBIDOS_ACTUALIZADOS',
             field: 'tradeIns',
+            oldValue: { tradeIns: previousValuations, exchangeRate: previousExchangeRate ?? null },
+            newValue: { tradeIns: valuationSnapshot(nextTradeIns), exchangeRate: nextExchangeRate ?? null, tradeInTotalAmount, currency: sale.saleCurrency },
             details: `Se actualizaron los veh├¡culos recibidos en parte de pago. Valor total tomado: ${tradeInTotalAmount}`,
             user: user,
             source: 'CRM_V2'
         });
+
+        // Persist the rate, original valuations, converted total and embedded audit in
+        // one document write, after validating every vehicle and monetary field.
+        await sale.validate();
+        await sale.save();
 
         await logAudit({
             req,
@@ -6092,10 +6123,9 @@ app.patch('/api/admin/sales/:id/trade-ins', authenticateToken, requirePermission
             entityId: sale._id,
             entityLabel: 'Venta',
             description: `Se actualizaron los veh├¡culos en parte de pago de la venta ${sale._id}.`,
-            metadata: { tradeInTotalAmount, count: tradeIns?.length || 0 }
+            metadata: { tradeInTotalAmount, currency: sale.saleCurrency, exchangeRate: nextExchangeRate ?? null,
+                tradeIns: valuationSnapshot(nextTradeIns), count: tradeIns.length }
         });
-
-        await sale.save();
 
         const populatedSale = await buildPopulatedSaleResponse(sale._id, req.user);
         res.json(populatedSale);

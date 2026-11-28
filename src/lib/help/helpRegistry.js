@@ -237,6 +237,7 @@ export const helpRegistry = [
             { title: 'Listado global', body: 'Revisá todas las ventas, filtrá por estado (Señado, Vendido, Entregado) y vendedor.' },
             { title: 'Ver detalles', body: 'Hacé clic en una venta para ver montos exactos, comisiones y autos involucrados.' },
             { title: 'Varias permutas', body: 'En la ficha de la venta, entrá a Operación y buscá Condiciones comerciales. En Vehículos en permuta tocá Agregar vehículo, completá sus datos y guardalo. Usá Agregar otro vehículo para cargar más unidades; el total y el saldo se actualizan al guardar. Podés editar cada permuta por separado.' },
+            { title: 'Entrega y permutas en distintas monedas', body: 'Conservá la moneda original de cada entrega y vehículo. En Dólar de toma (ARS por 1 USD) indicá cuántos pesos tomás por dólar, por ejemplo 1300. Una entrega de USD 12.000 equivale entonces a ARS 15.600.000. Podés cargar la cotización al editar las condiciones o junto con una permuta; se guarda y convierte los importes para calcular el saldo.' },
             { title: 'Auditoría', body: 'Revisá qué usuario modificó el precio o cambió los estados de la operación.' }
         ],
         tips: [
@@ -256,6 +257,7 @@ export const helpRegistry = [
         steps: [
             { title: 'Tus operaciones', body: 'Acá solo vas a ver las ventas donde vos sos el vendedor asignado.' },
             { title: 'Vehículos en permuta', body: 'Abrí la ficha de tu venta y buscá Condiciones comerciales en Operación. Guardá cada unidad con Agregar vehículo y repetí con Agregar otro vehículo para recibir varios autos en parte de pago.' },
+            { title: 'Dólar de toma', body: 'Podés combinar una entrega en USD con permutas en ARS. Ingresá el valor acordado en Dólar de toma (ARS por 1 USD), dentro de condiciones comerciales o al cargar la permuta. Revisá el equivalente y el saldo antes de guardar.' },
             { title: 'Controlá señas', body: 'Si un auto está señado, fijate los días de vencimiento para apurar al cliente.' },
             { title: 'Generá entregas', body: 'Coordiná la fecha de entrega y dejá la nota en el sistema.' }
         ],

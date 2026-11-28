@@ -6,6 +6,11 @@ import { hasPermission, PERMISSIONS } from '../../../../utils/adminPermissions';
 import ConfirmModal from '../../ui/ConfirmModal';
 import BuyerDocumentsPanel from '../../../buyer-portal/BuyerDocumentsPanel';
 import { withCrmReturn } from '../../../../utils/crmReturnNavigation';
+import { convertSaleAmount, parseDecimal, roundMoney } from '../../../../utils/saleCommercial';
+
+const formatMoney = (amount, currency) => new Intl.NumberFormat('es-AR', {
+    style: 'currency', currency, maximumFractionDigits: 2
+}).format(amount);
 
 export default function SaleTradeInPanel({ sale, onUpdate, returnTo, disabled = false, onEditingChange }) {
     const { user, token } = useAuth();
@@ -13,6 +18,7 @@ export default function SaleTradeInPanel({ sale, onUpdate, returnTo, disabled = 
     const [isEditing, setIsEditing] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState(null);
+    const [dollarRate, setDollarRate] = useState('');
     const [stockError, setStockError] = useState(null);
     const [enteringStockIndex, setEnteringStockIndex] = useState(null);
     const [formData, setFormData] = useState({
@@ -31,6 +37,25 @@ export default function SaleTradeInPanel({ sale, onUpdate, returnTo, disabled = 
 
     if (!sale) return null;
 
+    const saleCurrency = sale.saleCurrency || 'ARS';
+    const draftTradeIns = [...(sale.tradeIns || [])];
+    if (isEditing) {
+        if (editingIndex >= 0) draftTradeIns[editingIndex] = formData;
+        else draftTradeIns.push(formData);
+    }
+    const depositAmount = Number(sale.depositAppliedAmount) || 0;
+    const depositCurrency = sale.depositAppliedCurrency || saleCurrency;
+    const needsConversion = (depositAmount > 0 && depositCurrency !== saleCurrency)
+        || draftTradeIns.some(item => Number(item.estimatedValue) > 0 && item.currency !== saleCurrency);
+    const parsedDollarRate = parseDecimal(dollarRate);
+    const previewValues = draftTradeIns.map(item => convertSaleAmount(Number(item.estimatedValue) || 0, item.currency || saleCurrency, saleCurrency, parsedDollarRate));
+    const previewDeposit = convertSaleAmount(depositAmount, depositCurrency, saleCurrency, parsedDollarRate);
+    const previewTotal = previewValues.every(value => value !== null)
+        ? roundMoney(previewValues.reduce((sum, value) => sum + value, 0)) : null;
+    const previewBalance = previewTotal !== null && previewDeposit !== null
+        ? roundMoney((Number(sale.salePrice) || 0) - previewDeposit - previewTotal) : null;
+    const previewVehicle = convertSaleAmount(Number(formData.estimatedValue) || 0, formData.currency, saleCurrency, parsedDollarRate);
+
     const handleAddClick = () => {
         if (disabled || isSaving) return;
         setFormData({
@@ -41,6 +66,7 @@ export default function SaleTradeInPanel({ sale, onUpdate, returnTo, disabled = 
             hasDebt: false, debtAmount: 0, hasLien: false
         });
         setEditingIndex(-1);
+        setDollarRate(sale.exchangeRate ? String(sale.exchangeRate) : '');
         setIsEditing(true);
         onEditingChange?.(true);
         setError(null);
@@ -57,6 +83,7 @@ export default function SaleTradeInPanel({ sale, onUpdate, returnTo, disabled = 
             debtAmount: tradeIn.debtAmount || 0,
         });
         setEditingIndex(index);
+        setDollarRate(sale.exchangeRate ? String(sale.exchangeRate) : '');
         setIsEditing(true);
         onEditingChange?.(true);
         setError(null);
@@ -68,12 +95,17 @@ export default function SaleTradeInPanel({ sale, onUpdate, returnTo, disabled = 
             ...prev,
             [name]: type === 'checkbox' ? checked : (type === 'number' ? Number(value) : value)
         }));
+        setError(null);
     };
 
     const handleSave = async () => {
         if (isSaving || disabled || !hasWritePermission) return;
         if (!formData.brand?.trim() || !formData.model?.trim() || !Number.isInteger(Number(formData.year)) || Number(formData.year) <= 0 || !Number.isFinite(Number(formData.estimatedValue)) || Number(formData.estimatedValue) <= 0) {
             setError('Completá marca, modelo, año y un valor tomado mayor que cero.');
+            return;
+        }
+        if ((needsConversion || dollarRate !== '') && (!Number.isFinite(parsedDollarRate) || parsedDollarRate <= 0)) {
+            setError('Ingresá el dólar de toma: cuántos pesos se toman por cada USD.');
             return;
         }
 
@@ -110,7 +142,7 @@ export default function SaleTradeInPanel({ sale, onUpdate, returnTo, disabled = 
                     'Authorization': `Bearer ${token}`,
                     'Content-Type': 'application/json'
                 },
-                body: JSON.stringify({ tradeIns: newTradeIns })
+                body: JSON.stringify({ tradeIns: newTradeIns, ...(dollarRate !== '' && { exchangeRate: parsedDollarRate }) })
             });
 
             if (!res.ok) {
@@ -249,6 +281,35 @@ export default function SaleTradeInPanel({ sale, onUpdate, returnTo, disabled = 
                             </div>
                         </div>
 
+                        {(needsConversion || dollarRate !== '') && (
+                            <div className="space-y-3 rounded-xl border border-purple-500/20 bg-purple-500/5 p-3">
+                                <label htmlFor={`${formId}-exchangeRate`} className="block text-sm font-bold text-purple-300">Dólar de toma (ARS por 1 USD)</label>
+                                <input
+                                    id={`${formId}-exchangeRate`}
+                                    aria-label="Dólar de toma (ARS por 1 USD)"
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    inputMode="decimal"
+                                    placeholder="Ej.: 1300"
+                                    value={dollarRate}
+                                    onChange={event => { setDollarRate(event.target.value); setError(null); }}
+                                    className="w-full rounded border border-purple-500/30 bg-crm-bg p-2 text-sm font-bold text-white focus:border-purple-500 focus:outline-none"
+                                />
+                                <p className="m-0 text-xs leading-5 text-crm-fg-muted">Indicá a cuánto tomás cada dólar en esta operación. Se guarda junto con la permuta y conserva los importes en su moneda original.</p>
+                                {Number.isFinite(parsedDollarRate) && parsedDollarRate > 0 && (
+                                    <p className="m-0 text-sm text-purple-200">Se toma 1 USD a {formatMoney(parsedDollarRate, 'ARS')}.</p>
+                                )}
+                            </div>
+                        )}
+
+                        <div aria-live="polite" className="space-y-2 rounded-xl border border-crm-border bg-crm-bg p-3 text-sm">
+                            {formData.currency !== saleCurrency && previewVehicle !== null && <div className="flex flex-wrap justify-between gap-2"><span>Equivalente de este vehículo en {saleCurrency}</span><strong>{formatMoney(previewVehicle, saleCurrency)}</strong></div>}
+                            {depositAmount > 0 && <div className="flex flex-wrap justify-between gap-2"><span>Seña / entrega registrada ({formatMoney(depositAmount, depositCurrency)})</span><strong>{previewDeposit !== null ? formatMoney(previewDeposit, saleCurrency) : 'Falta dólar de toma'}</strong></div>}
+                            <div className="flex flex-wrap justify-between gap-2"><span>Total en permutas al guardar</span><strong>{previewTotal !== null ? formatMoney(previewTotal, saleCurrency) : 'Falta dólar de toma'}</strong></div>
+                            <div className="flex flex-wrap justify-between gap-2 border-t border-crm-border pt-2"><span>Saldo luego de entrega y permutas</span><strong>{previewBalance !== null ? formatMoney(previewBalance, saleCurrency) : 'Falta dólar de toma'}</strong></div>
+                        </div>
+
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div>
                                 <label htmlFor={`${formId}-documentationStatus`} className="block text-[10px] font-bold text-crm-fg-muted uppercase tracking-wider mb-1">Doc. Status</label>
@@ -353,6 +414,7 @@ export default function SaleTradeInPanel({ sale, onUpdate, returnTo, disabled = 
                             </div>
                         ))}
                         
+                        {!disabled && !isEditing && <>
                         <div className="rounded-xl border border-purple-500/20 bg-purple-500/10 p-3 flex flex-wrap justify-between items-center gap-2 mt-4">
                             <span className="text-xs font-bold text-purple-300">Total en permutas</span>
                             <span className="text-sm font-black text-purple-200">{sale.saleCurrency || 'ARS'} {(sale.tradeInTotalAmount || 0).toLocaleString('es-AR')}</span>
@@ -363,6 +425,7 @@ export default function SaleTradeInPanel({ sale, onUpdate, returnTo, disabled = 
                                 {sale.saleCurrency} {sale.balanceAfterTradeIn?.toLocaleString('es-AR')}
                             </span>
                         </div>
+                        </>}
                     </div>
                 ) : !isEditing && (
                     <div className="flex flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-crm-border bg-crm-bg px-4 py-4 text-center text-crm-fg-muted">
