@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import CrmInput from '../../ui/CrmInput';
 import CrmSelect from '../../ui/CrmSelect';
+import SaleTradeInPanel from './SaleTradeInPanel';
 import { computeCommissionAmount, computeSaleProfit, parseDecimal, validateCommissionPercent } from '../../../../utils/saleCommercial';
 import { useAuth } from '../../../../context/AuthContext';
 import { hasPermission, PERMISSIONS } from '../../../../utils/adminPermissions';
@@ -96,10 +97,11 @@ export const computeFinancingValues = (
     };
 };
 
-export default function SaleCommercialPanel({ sale, onSave, planActions }) {
+export default function SaleCommercialPanel({ sale, onSave, onTradeInsUpdate, returnTo, planActions }) {
     const { user } = useAuth();
     const [isEditing, setIsEditing] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
+    const [isEditingTradeIn, setIsEditingTradeIn] = useState(false);
     const [planCancel, setPlanCancel] = useState(null); // { preview, reason, busy }
     const [previewExchangeRate, setPreviewExchangeRate] = useState('');
 
@@ -385,14 +387,14 @@ export default function SaleCommercialPanel({ sale, onSave, planActions }) {
     const hasExistingFinancing = Boolean(sale.financingDetails?.hasFinancing);
 
     return (
-        <div className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-crm-border bg-crm-surface shadow-sm">
+        <div role="region" aria-label="Condiciones comerciales" className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-crm-border bg-crm-surface shadow-sm">
             {/* Header del Panel */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-crm-border bg-crm-surface-raised px-4 py-3">
                 <div className="flex items-center gap-2">
                     <DollarSign size={16} className="text-emerald-300" />
                     <h3 className="m-0 text-sm font-bold uppercase tracking-[0.08em] text-crm-fg">Condiciones Comerciales</h3>
                 </div>
-                {canEdit && !isEditing && (
+                {canEdit && !isEditing && !isEditingTradeIn && (
                     <button
                         onClick={handleEditClick}
                         className="flex items-center gap-2 rounded-lg border border-crm-border-strong bg-crm-bg px-3 py-1.5 text-xs font-bold text-crm-fg transition-colors hover:bg-crm-surface-raised"
@@ -948,6 +950,14 @@ export default function SaleCommercialPanel({ sale, onSave, planActions }) {
                     </div>
                 </div>
 
+                <SaleTradeInPanel
+                    sale={sale}
+                    onUpdate={onTradeInsUpdate}
+                    returnTo={returnTo}
+                    disabled={isEditing || isSaving}
+                    onEditingChange={setIsEditingTradeIn}
+                />
+
                 {/* COMISIÓN */}
                 <div className="rounded-xl border border-crm-border bg-crm-surface-raised p-3">
                     <div className="mb-2 flex items-center justify-between gap-2">
@@ -1203,16 +1213,6 @@ export default function SaleCommercialPanel({ sale, onSave, planActions }) {
                     )}
                 </div>
 
-                {/* VEHÍCULO TOMADO / PERMUTA */}
-                {sale.tradeInTotalAmount > 0 && (
-                    <div className="flex items-center justify-between rounded-xl border border-purple-500/20 bg-purple-500/10 p-3">
-                        <span className="text-xs font-bold uppercase tracking-[0.08em] text-purple-300">Vehículo Tomado (Permuta)</span>
-                        <span className="text-sm font-bold text-purple-200">
-                            - {formatMoney(sale.tradeInTotalAmount, sale.saleCurrency || 'ARS')}
-                        </span>
-                    </div>
-                )}
-
                 {/* GANANCIA Y FLUJO DE EFECTIVO */}
                 {canViewCostAndProfit ? (
                     <div className={`flex flex-col gap-2 rounded-xl border p-4 mt-2 ${liveProfit.calculable ? 'border-emerald-500/20 bg-emerald-500/10' : 'border-amber-500/30 bg-amber-500/10'}`}>
@@ -1369,7 +1369,7 @@ export default function SaleCommercialPanel({ sale, onSave, planActions }) {
                             </div>
                             {Number(sale.tradeInTotalAmount) > 0 && (
                                 <div className="flex justify-between text-purple-200">
-                                    <span>Capital recibido en permuta (vehículo tomado, no es efectivo)</span>
+                                    <span>Capital recibido en permutas (vehículos tomados, no es efectivo)</span>
                                     <span className="font-bold">{formatMoney(sale.tradeInTotalAmount, sale.saleCurrency || 'ARS')}</span>
                                 </div>
                             )}

@@ -5963,11 +5963,47 @@ app.patch('/api/admin/sales/:id/cancel', authenticateToken, requirePermission(PE
     }
 });
 
+const invalidTradeIn = (message) => {
+    const error = new Error(message);
+    error.status = 400;
+    throw error;
+};
+
+const calculateSaleTradeInAmounts = (sale, tradeIns = sale.tradeIns || []) => {
+    const saleCurrency = sale.saleCurrency || 'ARS';
+    if (!['ARS', 'USD'].includes(saleCurrency)) invalidTradeIn('Elegí ARS o USD como moneda de la venta.');
+    const toSaleCurrency = (value, currency) => {
+        const amount = Number(value ?? 0);
+        if (!Number.isFinite(amount) || amount < 0) invalidTradeIn('Revisá los valores de toma y la seña aplicada.');
+        if (!['ARS', 'USD'].includes(currency)) invalidTradeIn('Elegí ARS o USD como moneda de las permutas y la seña.');
+        if (!amount || currency === saleCurrency) return amount;
+        const rate = Number(sale.exchangeRate);
+        if (!Number.isFinite(rate) || rate <= 0) {
+            invalidTradeIn('Registrá la cotización ARS por USD en condiciones comerciales para aplicar permutas o seña en otra moneda.');
+        }
+        const converted = currency === 'USD' ? amount * rate : amount / rate;
+        if (!Number.isFinite(converted)) invalidTradeIn('Revisá los valores de toma y la cotización de las permutas.');
+        return converted;
+    };
+    const rawTradeInTotal = tradeIns.reduce((sum, item) => sum + toSaleCurrency(item.estimatedValue, item.currency || 'ARS'), 0);
+    const appliedDeposit = toSaleCurrency(sale.depositAppliedAmount, sale.depositAppliedCurrency || saleCurrency);
+    const price = Number(sale.salePrice ?? 0);
+    if (!Number.isFinite(rawTradeInTotal) || !Number.isFinite(appliedDeposit) || !Number.isFinite(price) || price < 0) {
+        invalidTradeIn('Revisá el precio de venta, los valores de toma y la cotización de las permutas.');
+    }
+    const tradeInTotalAmount = roundMoney(rawTradeInTotal);
+    const balanceAfterTradeIn = roundMoney(price - appliedDeposit - tradeInTotalAmount);
+    if (!Number.isFinite(tradeInTotalAmount) || !Number.isFinite(balanceAfterTradeIn)) {
+        invalidTradeIn('Revisá los valores de toma y la cotización de las permutas.');
+    }
+    return { tradeInTotalAmount, balanceAfterTradeIn, appliedDeposit };
+};
+
 // PATCH update trade-ins for a sale
 app.patch('/api/admin/sales/:id/trade-ins', authenticateToken, requirePermission(PERMISSIONS.VENTAS_WRITE), async (req, res) => {
     try {
         await connectDB();
-        const { tradeIns, tradeInTotalAmount, balanceAfterTradeIn, paymentBreakdown } = req.body;
+        const { tradeIns, paymentBreakdown } = req.body;
 
         const sale = await Sale.findById(req.params.id);
         if (!sale) return res.status(404).json({ error: 'Sale not found' });
@@ -5979,9 +6015,64 @@ app.patch('/api/admin/sales/:id/trade-ins', authenticateToken, requirePermission
             return res.status(400).json({ error: 'No se puede editar una venta anulada.' });
         }
 
-        sale.tradeIns = Array.isArray(tradeIns) ? tradeIns.map(normalizeTradeInVehicle).filter(Boolean) : [];
-        if (tradeInTotalAmount !== undefined) sale.tradeInTotalAmount = tradeInTotalAmount;
-        if (balanceAfterTradeIn !== undefined) sale.balanceAfterTradeIn = balanceAfterTradeIn;
+        if (!Array.isArray(tradeIns)) {
+            return res.status(400).json({ error: 'Enviá la lista de vehículos recibidos en permuta.' });
+        }
+
+        const existingById = new Map(sale.tradeIns.map(item => [String(item._id), item.toObject()]));
+        const seenIds = new Set();
+        const nextTradeIns = tradeIns.map((item, index) => {
+            const label = `la permuta ${index + 1}`;
+            if (!item || typeof item !== 'object' || Array.isArray(item)) invalidTradeIn(`Revisá los datos de ${label}.`);
+            let existing;
+            if (item._id !== undefined) {
+                const id = String(item._id);
+                existing = existingById.get(id);
+                if (!existing || seenIds.has(id)) invalidTradeIn(`La identificación de ${label} no corresponde a esta venta o está repetida.`);
+                seenIds.add(id);
+            }
+            const source = { ...existing, ...item };
+            const brand = typeof source.brand === 'string' ? source.brand.trim() : '';
+            const model = typeof source.model === 'string' ? source.model.trim() : '';
+            const year = Number(source.year);
+            if (!brand || !model || !Number.isInteger(year) || year < 1900 || year > new Date().getFullYear() + 2) {
+                invalidTradeIn(`Completá marca, modelo y año válido de ${label}.`);
+            }
+            const estimatedValue = Number(source.estimatedValue);
+            if (source.estimatedValue === '' || source.estimatedValue === null || source.estimatedValue === undefined || !Number.isFinite(estimatedValue) || estimatedValue < 0) {
+                invalidTradeIn(`Ingresá un valor de toma válido para ${label}.`);
+            }
+            const currency = source.currency || 'ARS';
+            if (!['ARS', 'USD'].includes(currency)) invalidTradeIn(`Elegí ARS o USD como moneda de ${label}.`);
+            for (const [key, name] of [['mileage', 'kilometraje'], ['debtAmount', 'importe de deuda']]) {
+                if (source[key] !== undefined && source[key] !== null && source[key] !== '' && (!Number.isFinite(Number(source[key])) || Number(source[key]) < 0)) {
+                    invalidTradeIn(`Ingresá un ${name} válido para ${label}.`);
+                }
+            }
+            const normalized = normalizeTradeInVehicle({ ...source, brand, model, year, estimatedValue, currency });
+            // Keep the identity used by buyer documents and stock links, including metadata
+            // omitted by the compact commercial editor.
+            for (const key of ['color', 'vin', 'engineNumber', 'ownerName', 'ownerDni']) {
+                if (source[key] !== undefined) normalized[key] = source[key];
+            }
+            if (existing) {
+                for (const key of ['_id', 'linkedStockCarId', 'enteredStockAt', 'receivedAt', 'receivedBy']) {
+                    if (existing[key] !== undefined) normalized[key] = existing[key];
+                    else delete normalized[key];
+                }
+                if (existing.linkedStockCarId) normalized.shouldEnterStock = existing.shouldEnterStock;
+            } else {
+                delete normalized.linkedStockCarId;
+                delete normalized.enteredStockAt;
+                normalized.receivedAt = new Date();
+                normalized.receivedBy = user;
+            }
+            return normalized;
+        });
+        const { tradeInTotalAmount, balanceAfterTradeIn } = calculateSaleTradeInAmounts(sale, nextTradeIns);
+        sale.tradeIns = nextTradeIns;
+        sale.tradeInTotalAmount = tradeInTotalAmount;
+        sale.balanceAfterTradeIn = balanceAfterTradeIn;
         if (paymentBreakdown !== undefined) sale.paymentBreakdown = paymentBreakdown;
 
         if (!sale.saleAuditLog) sale.saleAuditLog = [];
@@ -6010,7 +6101,7 @@ app.patch('/api/admin/sales/:id/trade-ins', authenticateToken, requirePermission
         res.json(populatedSale);
     } catch (error) {
         console.error('Error updating trade-ins:', error);
-        res.status(500).json({ error: error.message });
+        res.status(error.status || (error.name === 'ValidationError' || error.name === 'CastError' ? 400 : 500)).json({ error: error.message });
     }
 });
 
@@ -6176,8 +6267,36 @@ app.patch('/api/admin/sales/:id', authenticateToken, requirePermission(PERMISSIO
             return res.status(409).json({ message: 'Una venta anulada no puede reactivarse. Creá una nueva operación para volver a validar la unidad.', code: 'SALE_CANCELLED' });
         }
 
+        const tradeInTermKeys = ['salePrice', 'saleCurrency', 'exchangeRate', 'depositAppliedAmount', 'depositAppliedCurrency'];
+        const previousTradeInTerms = Object.fromEntries(tradeInTermKeys.map(key => [key, sale[key]]));
+        const candidateTradeInTerms = {
+            ...sale.toObject(),
+            ...(salePrice !== undefined && { salePrice: Number(salePrice) }),
+            ...(saleCurrency !== undefined && { saleCurrency }),
+            ...(depositAppliedAmount !== undefined && { depositAppliedAmount: Number(depositAppliedAmount) }),
+            ...(depositAppliedCurrency !== undefined && { depositAppliedCurrency }),
+            ...(exchangeRate !== undefined && { exchangeRate: exchangeRate === '' || exchangeRate === null ? undefined : roundMoney(parseDecimal(exchangeRate)) })
+        };
+        const tradeInTermsChanged = terms => tradeInTermKeys.some(key => (terms[key] ?? null) !== (previousTradeInTerms[key] ?? null));
+        // Validate future currencies and exchange rate before assignments, audit writes or
+        // installment synchronization. The financing branch resolves the final price below.
+        const validatedTradeInAmounts = tradeInTermsChanged(candidateTradeInTerms) || financingDetails?.hasFinancing
+            ? calculateSaleTradeInAmounts(candidateTradeInTerms)
+            : null;
         const wasFinanced = Boolean(sale.financingDetails?.hasFinancing) || String(sale.paymentMethod || '').toLowerCase() === 'financiado';
         let hasChanges = false;
+        const updateTradeInAmounts = () => {
+            if (!tradeInTermsChanged(sale)) return;
+            const amounts = validatedTradeInAmounts || calculateSaleTradeInAmounts(sale);
+            const finalPrice = Number(sale.salePrice);
+            const balance = roundMoney(finalPrice - amounts.appliedDeposit - amounts.tradeInTotalAmount);
+            if (!Number.isFinite(finalPrice) || finalPrice < 0 || !Number.isFinite(balance)) {
+                invalidTradeIn('Revisá el precio final de la operación y los valores aplicados.');
+            }
+            sale.tradeInTotalAmount = amounts.tradeInTotalAmount;
+            sale.balanceAfterTradeIn = balance;
+            hasChanges = true;
+        };
 
         if (exchangeRate !== undefined) {
             const parsedRate = exchangeRate === '' || exchangeRate === null ? undefined : parseDecimal(exchangeRate);
@@ -6426,6 +6545,7 @@ app.patch('/api/admin/sales/:id', authenticateToken, requirePermission(PERMISSIO
                 // Actualizar precio de venta al total de la operación y plazo
                 sale.salePrice = totalOperationPrice;
                 sale.installmentsCount = planActive ? installmentsCount : 0;
+                updateTradeInAmounts();
 
                 sale.saleAuditLog.push({
                     action: 'FINANCIACION_ACTUALIZADA',
@@ -6513,6 +6633,8 @@ app.patch('/api/admin/sales/:id', authenticateToken, requirePermission(PERMISSIO
                 hasChanges = true;
             }
         }
+
+        updateTradeInAmounts();
 
         // ===== COMISIÓN (después de resolver precio y financiación) =====
         {

@@ -31,6 +31,7 @@ dist-ssr
 # Isolated local authentication preview
 .next-email-login-preview
 .next-seller-access-qa
+.next-sale-trade-ins-qa
 
 .next-academy-browser-qa
 artifacts/

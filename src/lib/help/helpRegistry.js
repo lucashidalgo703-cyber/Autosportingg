@@ -236,12 +236,13 @@ export const helpRegistry = [
         steps: [
             { title: 'Listado global', body: 'Revisá todas las ventas, filtrá por estado (Señado, Vendido, Entregado) y vendedor.' },
             { title: 'Ver detalles', body: 'Hacé clic en una venta para ver montos exactos, comisiones y autos involucrados.' },
+            { title: 'Varias permutas', body: 'En la ficha de la venta, entrá a Operación y buscá Condiciones comerciales. En Vehículos en permuta tocá Agregar vehículo, completá sus datos y guardalo. Usá Agregar otro vehículo para cargar más unidades; el total y el saldo se actualizan al guardar. Podés editar cada permuta por separado.' },
             { title: 'Auditoría', body: 'Revisá qué usuario modificó el precio o cambió los estados de la operación.' }
         ],
         tips: [
             'Las ventas eliminadas quedan registradas por seguridad en el historial de auditoría.'
         ],
-        keywords: ['operaciones', 'boletos', 'facturacion', 'ingresos']
+        keywords: ['operaciones', 'boletos', 'facturacion', 'ingresos', 'permutas', 'condiciones comerciales']
     },
     {
         id: 'mis-ventas',
@@ -254,6 +255,7 @@ export const helpRegistry = [
         summary: 'Tu tablero personal para ver qué vendiste este mes y hacerles seguimiento.',
         steps: [
             { title: 'Tus operaciones', body: 'Acá solo vas a ver las ventas donde vos sos el vendedor asignado.' },
+            { title: 'Vehículos en permuta', body: 'Abrí la ficha de tu venta y buscá Condiciones comerciales en Operación. Guardá cada unidad con Agregar vehículo y repetí con Agregar otro vehículo para recibir varios autos en parte de pago.' },
             { title: 'Controlá señas', body: 'Si un auto está señado, fijate los días de vencimiento para apurar al cliente.' },
             { title: 'Generá entregas', body: 'Coordiná la fecha de entrega y dejá la nota en el sistema.' }
         ],
