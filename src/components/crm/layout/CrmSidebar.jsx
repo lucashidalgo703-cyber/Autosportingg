@@ -63,6 +63,7 @@ const menuGroups = [
         name: 'DIRECCIÓN ESTRATÉGICA',
         isStrategic: true,
         items: [
+            { name: 'Consejo de Dirección IA', path: '/admin/consejo-direccion', icon: '◈', prefetch: false },
             {
                 name: 'Rentabilidad',
                 path: '/admin/rentabilidad',

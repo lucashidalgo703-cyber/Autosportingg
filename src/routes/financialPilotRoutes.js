@@ -2,7 +2,8 @@ import { raw, Router } from 'express';
 import { chatMode, listChats, createChat, getChat, sendChat } from '../services/financialChatStore.js';
 import { createFinancialAnalysis } from '../services/financialAnalysisService.js';
 import { analysisMode, model } from '../services/financialAnalysisProvider.js';
-import { canReadFinancialPilot } from '../utils/adminPermissions.js';
+import { canAccessDirectionCouncil, canReadFinancialPilot } from '../utils/adminPermissions.js';
+import { deliberateCouncil } from '../services/directionCouncil.js';
 import { financialPilotCatalog, financialPilotReport } from '../services/financialPilotSource.js';
 import { verifyTradeWorkbook } from '../services/financialTradeWorkbook.js';
 import { verifyWorkbookIntent } from '../services/financialTradeWorkbookIntents.js';
@@ -37,12 +38,12 @@ export function createFinancialPilotRouter({ authenticate }) {
     const providerReady = hosted => hosted ? hosted.ready : analysisMode(workbookEnv())==='configured';
     router.use((req, res, next) => {
         res.set({ 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' });
-        if (pilotEnabled()) return next();
+        if (!/^\/direction-council\/?$/i.test(req.path) && pilotEnabled()) return next();
         const hosted = officialAgencyAiConfig();
         const quotePath = req.method==='GET' && /^\/proposals\/quotes(?:\/[a-f0-9]{24})?$/i.test(req.path);
         if (!hosted || req.headers.host!==hosted.origin.host ||
             (req.method==='POST' && req.headers.origin!==hosted.origin.origin) ||
-            (!quotePath && !['/','/general-chat'].includes(req.path)))
+            (!quotePath && !['/','/general-chat','/direction-council'].includes(req.path)))
             return res.status(404).json({ message: 'El piloto financiero está deshabilitado.' });
         res.locals.hostedAgencyAi=hosted;
         next();
@@ -79,6 +80,17 @@ export function createFinancialPilotRouter({ authenticate }) {
         if (!providerReady(hosted)) return res.status(503).json({message:'Configurá la conexión con OpenAI.'});
         try { return res.json(await answerGeneralChat(message.trim(),history,providerOptions(hosted))); }
         catch (error) { return res.status(error.status ?? 502).json({message:error.status ? error.message : 'No se pudo completar la consulta.'}); }
+    });
+    router.post('/direction-council', async (req, res) => {
+        if (!canAccessDirectionCouncil(req.user)) return res.sendStatus(403);
+        const hosted = res.locals.hostedAgencyAi;
+        if (!hosted?.ready) return res.status(503).json({ message: 'El Consejo requiere la conexión y el presupuesto oficiales de AutoSporting AI.' });
+        try {
+            return res.json(await deliberateCouncil(req.body?.decision, providerOptions(hosted)));
+        } catch (error) {
+            const status = [400, 429].includes(error.status) ? error.status : 502;
+            return res.status(status).json({ message: status === 502 ? 'No se pudo completar la deliberación del Consejo.' : error.message });
+        }
     });
     router.post('/trade-workbook/connect', (req,res) => {
         if (!workbookSetupEnabled(req)) return res.status(404).json({message:'Configuración local de Excel no disponible.'});
