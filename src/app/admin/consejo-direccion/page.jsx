@@ -88,6 +88,7 @@ export default function DirectionCouncilPage() {
                 {deliberation.reports.map(report => <article key={report.id} className={card + ' space-y-2 text-sm'}>
                     <h3 className="text-base font-semibold">{report.name}</h3>
                     <p className="whitespace-pre-wrap">{report.analysis}</p>
+                    {report.duration && <p><strong>Comparación de plazos</strong> · {report.duration}</p>}
                     <p><strong>Postura</strong> · {report.recommendation}</p>
                     <p className="text-crm-fg-muted"><strong>Datos faltantes</strong> · {report.missing}</p>
                 </article>)}
