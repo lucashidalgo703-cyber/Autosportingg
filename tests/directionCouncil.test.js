@@ -6,13 +6,19 @@ import { canAccessCrmPath, PERMISSIONS } from '../src/utils/adminPermissions.js'
 const expert = { analysis: 'Evaluación', recommendation: 'Avanzar con condiciones', missing: 'Caja disponible' };
 const synthesis = { agreements: ['Validar capacidad'], differences: ['Finanzas pide prepago y Comercial propone cuotas'],
     recommendation: 'Aplazar hasta validar capacidad', conditions: ['Confirmar flujo proyectado'] };
+const selection = { recommendation: synthesis.recommendation, conditions: synthesis.conditions, findings: [
+    { summary: 'Validar capacidad', positions: { finance: 'supports', commercial: 'supports', operations: 'supports', risk: 'supports' } },
+    { summary: 'Finanzas pide prepago y Comercial propone cuotas', positions: { finance: 'supports', commercial: 'opposes', operations: 'unclear', risk: 'unclear' } },
+    { summary: 'Se rechaza la compra de ocho unidades juntas', positions: { finance: 'opposes', commercial: 'opposes', operations: 'opposes', risk: 'opposes' } },
+    { summary: 'Un área presentó una idea aislada', positions: { finance: 'supports', commercial: 'unclear', operations: 'unclear', risk: 'unclear' } }
+] };
 
 test('los cuatro especialistas reciben la decisión por separado y el Consejo recibe sus informes', async () => {
     const calls = [];
     const result = await deliberateCouncil('   Ampliar stock   ', {}, async request => {
         calls.push(request);
         if (!request.input.reports) return { selection: expert };
-        return { selection: synthesis };
+        return { selection };
     });
     assert.equal(calls.length, 5);
     for (const [index, role] of councilRoles.entries()) {
@@ -20,7 +26,14 @@ test('los cuatro especialistas reciben la decisión por separado y el Consejo re
         assert.ok(calls[index].systemPrompt.includes(role.name));
     }
     assert.deepEqual(calls[4].input.reports, result.reports);
-    assert.deepEqual(result.synthesis, synthesis);
+    assert.deepEqual(result.synthesis, { ...synthesis, agreements: [...synthesis.agreements, 'Se rechaza la compra de ocho unidades juntas'] });
+});
+
+test('Riesgos muestra el cálculo exacto para dos escenarios de inmovilización', async () => {
+    const result = await deliberateCouncil('Comparar la rotación de 55 días con 90 días.', {}, async request =>
+        ({ selection: request.input.reports ? selection : expert }));
+    assert.equal(result.reports.find(report => report.id === 'risk').duration, '55 → 90 días: 63,64 % de variación en la duración.');
+    assert.equal(result.reports.find(report => report.id === 'finance').duration, undefined);
 });
 
 test('si falla un especialista, el Consejo no publica una síntesis incompleta', async () => {
