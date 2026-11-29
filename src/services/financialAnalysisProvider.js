@@ -104,8 +104,10 @@ export async function openAiAnalysis({ input, schema, env = process.env, transpo
             diagnostic = { category: 'transport' };
             throw failure('No se pudo establecer la conexión con OpenAI. El cierre sigue disponible.',502);
         }
-        throw failure(error.name === 'TimeoutError' || error.name === 'AbortError' ?
+        const providerFailure = ['Uso fuera de límites', 'Respuesta incompleta o modelo inesperado', 'Salida inesperada']
+            .find(message => error.message === message) || (error instanceof SyntaxError ? 'JSON inválido' : null);
+        throw Object.assign(failure(error.name === 'TimeoutError' || error.name === 'AbortError' ?
             'El proveedor excedió el tiempo de espera. El cierre sigue disponible.' :
-            'No fue posible verificar la respuesta del proveedor. El cierre sigue disponible.',502);
+            'No fue posible verificar la respuesta del proveedor. El cierre sigue disponible.',502), { providerFailure });
     } finally { await finish(usage,status,diagnostic); }
 }
