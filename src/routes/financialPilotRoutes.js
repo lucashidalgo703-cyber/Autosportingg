@@ -88,8 +88,8 @@ export function createFinancialPilotRouter({ authenticate }) {
         try {
             return res.json(await deliberateCouncil(req.body?.decision, providerOptions(hosted)));
         } catch (error) {
-            const status = [400, 429].includes(error.status) ? error.status : 502;
-            return res.status(status).json({ message: status === 502 ? 'No se pudo completar la deliberación del Consejo.' : error.message });
+            const status = [400, 429, 503].includes(error.status) ? error.status : 502;
+            return res.status(status).json({ message: status !== 502 || error.councilStage ? error.message : 'No se pudo completar la deliberación del Consejo.' });
         }
     });
     router.post('/trade-workbook/connect', (req,res) => {
