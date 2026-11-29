@@ -266,6 +266,7 @@ export const canAccessCrmPath = (user, rawPath) => {
     if (/^\/admin\/facturacion(?:\/|$)/i.test(path)) return canReadVehicleInvoices(user);
     if (/^\/admin\/capital-mensual(?:\/|$)/i.test(path)) return canReadCapitalHistory(user);
     if (/^\/admin\/autosporting-ai(?:\/|$)/i.test(path)) return canReadFinancialPilot(user);
+    if (/^\/admin\/consejo-direccion(?:\/|$)/i.test(path)) return canAccessDirectionCouncil(user);
     if (/^\/admin\/rentabilidad(?:\/|$)/i.test(path)) return canReadRentabilidad(user);
     if (!isSalesRole(user)) return true;
     return !/^\/admin(?:$|\/(?:ventas|legacy|analitica)(?:\/|$)|\/stock\/)/i.test(path);
@@ -286,6 +287,7 @@ export const canReadVehicleInvoices = user => hasPermission(user, PERMISSIONS.FA
 export const canWriteVehicleInvoices = user => hasPermission(user, PERMISSIONS.FACTURACION_WRITE);
 export const canReadFinancialPilot = user => user?.role === ROLES.OWNER ||
     (user?.role === ROLES.ADMIN && Array.isArray(user.permissions) && user.permissions.includes(PERMISSIONS.FINANCIAL_PILOT_READ));
+export const canAccessDirectionCouncil = user => user?.role === ROLES.OWNER;
 export const canReadCapitalHistory = user => user?.role === ROLES.OWNER && hasPermission(user, PERMISSIONS.CAPITAL_HISTORY_READ);
 export const canWriteCapitalHistory = user => user?.role === ROLES.OWNER && hasPermission(user, PERMISSIONS.CAPITAL_HISTORY_WRITE);
 export const canReadStrategicRotation = (user) => canReadRentabilidad(user);
