@@ -51,6 +51,7 @@ try {
     page.on('request', request => { if (request.method() !== 'GET' && new URL(request.url()).pathname.startsWith('/api/admin/tesoreria')) writes.push(request.method()); });
     await page.goto(origin + pagePath, { waitUntil: 'domcontentloaded' });
     await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
+    await page.getByRole('button', { name: 'Decisiones', exact: true }).click();
     await page.getByRole('button', { name: 'Compra por Lote', exact: true }).click();
     const lot = page.getByRole('region', { name: 'Compra por lote' });
     await lot.getByRole('status').filter({ hasText: /2[.]400[.]000/ }).waitFor();
