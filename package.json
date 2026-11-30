@@ -58,7 +58,7 @@
     "test:stock:loading:browser": "node tests/browser/stockLoading.browser.mjs",
     "test:database:startup": "node tests/integration/databaseStartup.integration.test.js",
     "test:academy": "node --test tests/academy*.test.js",
-    "test:atlas": "node --test tests/atlasFinancialPlanning.test.js tests/atlasFinancialPlanningSnapshot.test.js && node tests/integration/atlasFinancialPlanning.integration.test.js && node tests/integration/atlasPublicationQuality.integration.test.js && node tests/integration/internalProcedures.integration.test.js",
+    "test:atlas": "node --test tests/atlasFinancialPlanning.test.js tests/atlasFinancialPlanningSnapshot.test.js && node tests/integration/atlasFinancialPlanning.integration.test.js && node tests/integration/atlasPublicationQuality.integration.test.js && node tests/integration/internalProcedures.integration.test.js && node tests/integration/internalProcedureDraftRefresh.integration.test.js",
     "test:atlas:browser": "node tests/browser/atlasFinancialPlanning.browser.mjs && node tests/browser/atlasPublicationQuality.browser.mjs && node tests/browser/internalProcedures.browser.mjs",
     "test:issue-reports": "node tests/integration/issueReports.integration.test.js",
     "test:issue-report-notifications": "node tests/issueReportLink.test.js && node tests/integration/issueReportNotifications.integration.test.js",

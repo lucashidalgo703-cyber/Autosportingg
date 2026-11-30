@@ -7,14 +7,15 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { boot } from '../integration/harness.js';
-import { procedureSections } from '../../src/lib/academy/internalProcedures.js';
+import { procedureCatalog, procedureKey, procedureSections } from '../../src/lib/academy/internalProcedures.js';
+import { legacyInitialProcedureContent } from '../../src/lib/academy/legacyProcedureDraftContent.js';
 
 const { call, finish, base, token, ownerId, makeToken, mongoose } = await boot();
 const sellerId = String(new mongoose.Types.ObjectId());
 const seller = makeToken('ventas', sellerId);
 const path = '/admin/academy/procedimientos';
 const api = '/api/admin/academy/procedures';
-const output = resolve('../outputs/atlas-procedimientos-etapa3');
+const output = resolve('../../outputs/academy-procedimientos-revision');
 await mkdir(output, { recursive: true });
 const slot = createServer();
 slot.listen(0, '127.0.0.1');
@@ -49,6 +50,12 @@ async function capture(page, name) {
 
 try {
     assert.equal((await call('POST', api + '/seed', {})).status, 200);
+    const { InternalProcedure } = await import('../../src/models/InternalProcedure.js');
+    for (const [group, titles] of Object.entries(procedureCatalog)) for (const index of titles.keys()) {
+        await InternalProcedure.updateOne({ _id: procedureKey(group, index) }, {
+            $set: { 'versions.0.content': legacyInitialProcedureContent(group, index) }
+        });
+    }
     const content = { title: 'Registro de una reserva · ejemplo ficticio', responsible: 'Responsable de prueba',
         roles: ['ventas'], objective: 'Practicar cómo encontrar y confirmar una versión vigente.',
         ...Object.fromEntries(Object.keys(procedureSections).map(key => [key, ['Ejemplo sintético para revisión local.']])),
@@ -73,6 +80,14 @@ try {
     const owner = await pageFor(token, ownerId, 1440);
     await owner.goto(origin + path, { waitUntil: 'domcontentloaded' });
     await owner.getByRole('button', { name: 'Administrar', exact: true }).click();
+    await owner.getByRole('button', { name: 'Actualizar borradores originales', exact: true }).click();
+    await owner.getByRole('status').filter({ hasText: '42 borradores actualizados' }).waitFor();
+    const updatedDrafts = (await call('GET', api + '?view=manage')).json;
+    assert.equal(updatedDrafts.draftRefresh.corrected, 42);
+    assert.equal(updatedDrafts.managed.filter(doc => doc.versions.at(-1).state === 'draft').length, 42);
+    assert.equal(updatedDrafts.managed.find(doc => doc.id === 'sales-9').versions[0].content.title, content.title);
+    assert.equal(await owner.getByRole('button', { name: 'Actualizar borradores originales', exact: true }).isDisabled(), true);
+    await capture(owner, '00-originales-corregidos-sin-aprobar.png');
     await owner.getByLabel('Elegí un procedimiento').selectOption('sales-9');
     await owner.getByText('Personal con lecturas pendientes').click();
     await capture(owner, '01-propietario.png');
@@ -93,6 +108,7 @@ try {
     await operator.getByRole('button', { name: 'Guardar dificultad', exact: true }).click();
     await operator.getByRole('status').filter({ hasText: 'Registro guardado.' }).waitFor();
     assert.equal(await operator.getByRole('button', { name: 'Administrar' }).count(), 0);
+    assert.equal(await operator.getByRole('button', { name: 'Actualizar borradores originales' }).count(), 0);
     assert.equal(await operator.getByText('Detalle de dificultades registradas', { exact: true }).count(), 0);
     await capture(operator, '02-lectura-y-evaluacion.png');
 
@@ -126,7 +142,7 @@ try {
     await operator.goto(origin + '/admin/academy/practicar', { waitUntil: 'domcontentloaded' });
     await operator.getByRole('link', { name: 'Evaluaciones de procedimientos vigentes' }).click();
     await operator.locator('summary').filter({ hasText: content.title }).waitFor();
-    console.log('Academy: borrador personalizado, asignación a personal nuevo, dificultades privadas y lectura/evaluación en móvil verificados. ' + output);
+    console.log('Academy: actualización segura de originales sin aprobación, borrador personalizado, asignación, dificultades privadas y lectura/evaluación en móvil verificados. ' + output);
 } catch (error) {
     console.error(error);
     console.error(logs);
