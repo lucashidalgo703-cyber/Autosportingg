@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { once } from 'node:events';
@@ -26,7 +27,8 @@ let logs = '';
 for (const stream of [next.stdout, next.stderr]) stream.on('data', chunk => { logs = (logs + chunk).slice(-4000); });
 let browser;
 try {
-    const pin = await call('POST', '/api/admin/tesoreria-estrategica/pin/setup', { pin: '4826', confirmPin: '4826' });
+    const fixturePin = String(randomInt(1000, 10000));
+    const pin = await call('POST', '/api/admin/tesoreria-estrategica/pin/setup', { pin: fixturePin, confirmPin: fixturePin });
     assert.equal(pin.status, 200, JSON.stringify(pin.json));
     const deadline = Date.now() + 110000;
     for (;;) {
