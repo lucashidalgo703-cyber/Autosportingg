@@ -37,6 +37,8 @@ import {
 import toast from 'react-hot-toast';
 import { useAuth } from '../../../context/AuthContext';
 import TreasuryPinGate from '../../../components/crm/treasury/TreasuryPinGate';
+import { TreasuryFinancialCalendar, TreasuryPurchaseLot } from '../../../components/crm/treasury/AtlasFinancialPlanning';
+import { atlasPlanningFixture } from '../../../fixtures/atlasFinancialPlanning';
 import TreasuryChangePinModal from '../../../components/crm/treasury/TreasuryChangePinModal';
 import TreasuryReconciliationModal from '../../../components/crm/treasury/TreasuryReconciliationModal';
 import TreasuryBoxTransferModal from '../../../components/crm/treasury/TreasuryBoxTransferModal';
@@ -167,7 +169,7 @@ export default function TesoreriaEstrategicaPage() {
     const sections = [
         ['Resumen', ['cajas', 'cuentas']],
         ['Movimientos', ['cobros', 'cuotas', 'auditoria']],
-        ['Decisiones', ['planificacion', 'reglas']]
+        ['Decisiones', ['planificacion', 'reglas', 'atlas-lote', 'atlas-calendario']]
     ];
     const activeSection = sections.find(([, tabs]) => tabs.includes(activeTab)); // 'cajas' | 'cobros' | 'planificacion' | 'reglas' | 'cuentas' | 'cuotas' | 'auditoria'
 
@@ -989,7 +991,7 @@ export default function TesoreriaEstrategicaPage() {
                     const labels = {
                         cajas: 'Cajas y Metas', cuentas: 'Cuentas y Fondos Reales', cobros: 'Distribuir Cobro',
                         cuotas: 'Cuotas Históricas', auditoria: 'Historial y Auditoría',
-                        planificacion: 'Planificación y Compras', reglas: 'Reglas y Presupuesto'
+                        planificacion: 'Planificación y Compras', reglas: 'Reglas y Presupuesto', 'atlas-lote': 'Compra por Lote', 'atlas-calendario': 'Calendario Financiero'
                     };
                     return <button key={tab} type="button" onClick={() => setActiveTab(tab)}
                         aria-current={activeTab === tab ? 'page' : undefined}
@@ -1732,6 +1734,8 @@ export default function TesoreriaEstrategicaPage() {
             )}
 
             {/* PESTAÑA 4: REGLAS Y PRESUPUESTO */}
+            {activeTab === 'atlas-lote' && <TreasuryPurchaseLot source={atlasPlanningFixture} />}
+            {activeTab === 'atlas-calendario' && <TreasuryFinancialCalendar source={atlasPlanningFixture} />}
             {activeTab === 'reglas' && (
                 <TreasuryCategoryRulesTab
                     categoryRules={categoryRules}
