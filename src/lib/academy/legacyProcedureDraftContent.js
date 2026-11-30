@@ -167,4 +167,3 @@ export function legacyInitialProcedureContent(group, index) {
         referral: ['Derivar la inconsistencia al responsable del área con la referencia de la unidad u operación y el motivo, sin incluir datos de clientes en consultas abiertas.']
     };
 }
-
