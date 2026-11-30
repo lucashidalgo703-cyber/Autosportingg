@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 
-export async function bootIsolatedReplica({ listen = true, persistent = null } = {}) {
+export async function bootIsolatedReplica({ listen = true, persistent = null, initializeModels = null } = {}) {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
     const envFiles = ['.env', '.env.local', '.env.development', '.env.development.local', '.env.production', '.env.production.local'];
     if (envFiles.some(name => fs.existsSync(path.join(root, name)))) throw new Error('Las pruebas aisladas requieren un checkout sin archivos .env.');
@@ -40,10 +40,13 @@ export async function bootIsolatedReplica({ listen = true, persistent = null } =
     };
     await connectDB();
     // Create collections outside transactions; only disposable local data is touched.
-    const collections = Object.values(mongoose.models);
+    const collections = initializeModels === null ? Object.values(mongoose.models) : initializeModels.map(name => {
+        if (!mongoose.models[name]) throw new Error(`Unknown isolated test model: ${name}`);
+        return mongoose.models[name];
+    });
     for (let i = 0; i < collections.length; i += 10) await Promise.all(collections.slice(i, i + 10).map(model => model.createCollection()));
     for (const name of ['LoginChallenge', 'LoginEmailRateLimit', 'LoginSession', 'GptExpenseCode', 'GptExpenseGrant', 'GptExpenseRateLimit', 'GptExpenseDraft', 'Transaction']) {
-        if (mongoose.models[name]) await mongoose.models[name].createIndexes();
+        if (mongoose.models[name] && (initializeModels === null || initializeModels.includes(name))) await mongoose.models[name].createIndexes();
     }
     let server, base;
     if (listen) {
