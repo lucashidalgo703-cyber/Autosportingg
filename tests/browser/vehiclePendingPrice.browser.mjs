@@ -16,6 +16,9 @@ const originalFetch = globalThis.fetch;
 let env, nextApp, server, browser, nextHandler, failure;
 const errors = [], apiResponses = [], writes = [], results = [], contexts = [];
 const allowedWrites = new Set();
+let stage = 'boot';
+const step = message => { stage = message; console.log(new Date().toISOString() + ' STEP ' + message); };
+const watchdog = setTimeout(() => { console.error('Focused browser timeout at ' + stage); process.exit(1); }, 240000);
 try {
     console.log('Starting disposable MongoDB replica; no production credentials or data.');
     env = await bootIsolatedReplica({ listen: false,
@@ -82,11 +85,14 @@ try {
         await context.addInitScript(({ token, id }) => {
             localStorage.setItem('token', token); localStorage.setItem('autosporting_tour_seen_' + id, 'true');
         }, { token: item.session.token, id: String(item.user._id) });
-        const page = await context.newPage(); page.setDefaultTimeout(45000);
+        const page = await context.newPage(); page.setDefaultTimeout(15000);
         page.on('pageerror', error => errors.push({ case: item.kind, message: error.message }));
         page.on('request', request => {
             const route = new URL(request.url()).pathname;
-            if (route.startsWith('/api/') && request.method() !== 'GET') writes.push({ case: item.kind, method: request.method(), path: route });
+            if (route.startsWith('/api/') && request.method() !== 'GET') {
+                writes.push({ case: item.kind, method: request.method(), path: route });
+                console.log('WRITE ' + request.method() + ' ' + route);
+            }
         });
         page.on('response', response => {
             const route = new URL(response.url()).pathname;
@@ -106,10 +112,14 @@ try {
             await page.getByText('Precio pendiente', { exact: true }).waitFor();
         }
         assert.equal(errors.filter(error => error.case === item.kind).length, 0, 'Opening detail must not throw a client exception');
-        await page.screenshot({ path: path.join(output, item.kind + '-pending.png'), fullPage: true });
+        step(item.kind + ' pending screenshot');
+        await page.screenshot({ path: path.join(output, item.kind + '-pending.png'), fullPage: true, timeout: 15000 });
+        step(item.kind + ' open editor');
         await (item.pendingCurrencies ? review : edit).click();
+        step(item.kind + ' fill price');
         const form = page.locator('form').filter({ has: page.locator('input[name="brand"]') });
         await form.locator('input[name="price"]').fill(String(item.price));
+        step(item.kind + ' price filled');
         if (item.pendingCurrencies) {
             assert.equal(await form.getByLabel('Moneda del precio publicado', { exact: true }).inputValue(), '');
             assert.equal(await form.getByLabel('Moneda del costo de compra o toma', { exact: true }).inputValue(), '');
@@ -121,10 +131,17 @@ try {
             await form.getByLabel('Moneda del precio publicado', { exact: true }).selectOption('USD');
             await form.getByLabel('Moneda del costo de compra o toma', { exact: true }).selectOption('USD');
         }
-        const patched = page.waitForResponse(response => new URL(response.url()).pathname === '/api/admin/cars/' + item.id && response.request().method() === 'PATCH');
+        console.log('FORM ' + JSON.stringify(await form.locator('input,select').evaluateAll(items => items.filter(input => !input.validity.valid).map(input => ({ name: input.name, message: input.validationMessage })))));
+        step(item.kind + ' save');
+        const patched = page.waitForResponse(response => new URL(response.url()).pathname === '/api/admin/cars/' + item.id && response.request().method() === 'PATCH', { timeout: 15000 });
         await form.getByRole('button', { name: /^Guardar Cambios$/i }).click();
+        step(item.kind + ' clicked save');
         const saved = await patched;
-        assert.equal(saved.status(), 200, await saved.text());
+        step(item.kind + ' received PATCH ' + saved.status());
+        assert.equal(saved.status(), 200);
+        await form.waitFor({ state: 'hidden' });
+        assert.equal(await page.getByRole('button', { name: 'Guardando...', exact: true }).count(), 0);
+        step(item.kind + ' editor closed');
         await page.getByRole('button', { name: 'Editar Valores', exact: true }).waitFor();
         await page.reload({ waitUntil: 'domcontentloaded' });
         await page.getByRole('button', { name: 'Editar Valores', exact: true }).waitFor();
@@ -159,6 +176,7 @@ try {
         await page.screenshot({ path: path.join(output, 'failure-' + index + '.png'), fullPage: true }).catch(() => {});
     }
 } finally {
+    clearTimeout(watchdog);
     await browser?.close();
     if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
     if (nextApp) await Promise.race([nextApp.close().catch(() => {}), new Promise(resolve => setTimeout(resolve, 5000))]);
