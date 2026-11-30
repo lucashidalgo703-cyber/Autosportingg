@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { boot } from './harness.js';
 import { assessPrice, publicationControls, weeklyWindow, workingDeadline } from '../../src/utils/atlasPublicationQuality.js';
 import { syncPublicationTasks } from '../../src/services/atlasPublicationQualityService.js';
@@ -26,6 +27,37 @@ const fetched = async token => {
     return result.json;
 };
 
+await test('Dirección ve los requisitos reales y el cron exige su autorización', async () => {
+    const oldSecret = process.env.CRON_SECRET;
+    const oldEnabled = process.env.AUTOSPORTING_ATLAS_PUBLICATION_SCHEDULE;
+    try {
+        delete process.env.CRON_SECRET;
+        process.env.AUTOSPORTING_ATLAS_PUBLICATION_SCHEDULE = '0';
+        let board = await fetched();
+        assert.equal(board.readiness.scheduleConfigured, true);
+        assert.equal(board.readiness.automaticEnabled, false);
+        assert.equal(board.readiness.unassigned, 1);
+        assert.equal((await fetched(seller)).readiness, undefined);
+        const job = '/api/internal/jobs/publication-quality';
+        assert.equal((await call('GET', job)).status, 503);
+        process.env.CRON_SECRET = randomUUID();
+        process.env.AUTOSPORTING_ATLAS_PUBLICATION_SCHEDULE = '1';
+        board = await fetched();
+        assert.equal(board.readiness.automaticEnabled, true);
+        assert.equal(JSON.stringify(board).includes(process.env.CRON_SECRET), false);
+        assert.equal((await call('GET', job)).status, 401);
+        assert.equal((await call('GET', job, null, undefined, { Authorization: 'Bearer ' + process.env.CRON_SECRET })).status, 200);
+        await CrmSettings.updateOne({}, { $set: { businessHours: { mondayToFriday: 'Cerrado', saturday: 'Cerrado', sunday: 'Cerrado' } } });
+        assert.equal((await fetched()).readiness.scheduleConfigured, false);
+    } finally {
+        await CrmSettings.updateOne({}, { $set: { businessHours: hours } });
+        if (oldSecret === undefined) delete process.env.CRON_SECRET;
+        else process.env.CRON_SECRET = oldSecret;
+        if (oldEnabled === undefined) delete process.env.AUTOSPORTING_ATLAS_PUBLICATION_SCHEDULE;
+        else process.env.AUTOSPORTING_ATLAS_PUBLICATION_SCHEDULE = oldEnabled;
+    }
+});
+
 await test('respeta la jornada y el vencimiento del martes en horario argentino', async () => {
     assert.equal(workingDeadline(new Date('2026-11-27T17:00:00-03:00'), hours).toISOString(), '2026-12-02T17:00:00.000Z');
     const monday = new Date('2026-11-30T10:00:00-03:00');
@@ -39,6 +71,10 @@ await test('asignar genera una sola tarea por evento y el vendedor ve únicament
     const assignment = { carIds: [vehicleId], seller: first, correctionAssignee: content, segment: 'standard', cadence: 1, channels: ['mercadolibre'], ready: true };
     assert.equal((await call('POST', path + '/assign', assignment, seller)).status, 403);
     assert.equal((await call('POST', path + '/assign', assignment)).status, 200);
+    assert.equal((await fetched()).readiness.unassigned, 0);
+    await AdminUser.updateOne({ _id: first }, { $set: { active: false } });
+    assert.equal((await fetched()).readiness.inactiveAssignments, 1);
+    await AdminUser.updateOne({ _id: first }, { $set: { active: true } });
     const jobs = await Promise.all([call('POST', path + '/sync', {}), call('POST', path + '/sync', {})]);
     assert.ok(jobs.every(result => result.status === 200));
     const board = await fetched(seller);

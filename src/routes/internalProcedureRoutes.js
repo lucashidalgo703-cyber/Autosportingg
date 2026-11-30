@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import connectDB from '../config/db.js';
-import { changeProcedure, getProcedureCenter, recordProcedureReading, seedProcedureDrafts } from '../services/internalProcedureService.js';
+import { changeProcedure, createProcedure, getProcedureCenter, recordProcedureReading, seedProcedureDrafts } from '../services/internalProcedureService.js';
 
 const endpoint = handler => async (req, res) => {
     try {
@@ -18,7 +18,8 @@ export function createInternalProcedureRouter({ authenticate }) {
         next();
     }, authenticate);
     router.get('/', endpoint(req => getProcedureCenter(req.user, req.query)));
-    router.post('/seed', endpoint(req => seedProcedureDrafts(req.user)));
+    router.post('/', endpoint(req => createProcedure(req.body, req.user)));
+    router.post('/seed', endpoint(req => seedProcedureDrafts(req.user, req.body)));
     router.post('/:id/workflow', endpoint(req => changeProcedure(req.params.id, req.body, req.user)));
     router.post('/:id/reading', endpoint(req => recordProcedureReading(req.params.id, req.body, req.user)));
     return router;

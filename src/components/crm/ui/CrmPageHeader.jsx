@@ -9,6 +9,8 @@ import { HelpCircle } from 'lucide-react';
 const ROUTE_HELP_MAP = {
     '/admin': 'dashboard',
     '/admin/agenda': 'calendario',
+    '/admin/agenda/publicaciones': 'atlas-control-publicaciones',
+    '/admin/academy/procedimientos': 'academy-procedimientos-internos',
     '/admin/alertas': 'alertas',
     '/admin/reportes': 'reportes',
     '/admin/mi-espacio': 'mi-espacio',
@@ -29,6 +31,7 @@ const ROUTE_HELP_MAP = {
     '/admin/telefonos': 'telefonos-utiles',
     '/admin/finanzas': 'finanzas',
     '/admin/tesoreria': 'tesoreria',
+    '/admin/tesoreria-estrategica': 'atlas-planificacion-financiera',
     '/admin/liquidaciones': 'liquidaciones',
     '/admin/mis-comisiones': 'mis-comisiones',
     '/admin/mensajes': 'mensajes',

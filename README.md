@@ -16,5 +16,8 @@ The React Compiler is not enabled on this template because of its impact on dev 
 If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
 
 # Autosportingg Project (Stable)
+
+Atlas: [operación, fuentes reales y puesta en marcha](docs/atlas-operacion.md). Pruebas: `npm run test:atlas`, `npm run test:atlas:browser` y `npm run test:help`.
+
 > Deployment Trigger: Verified Rollback to Feb 4th state.
 > Manual Deployment Trigger: Feb 9th - Authentication Update.

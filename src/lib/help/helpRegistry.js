@@ -1,4 +1,56 @@
 export const helpRegistry = [
+    {
+        id: 'atlas-planificacion-financiera',
+        emoji: '📊',
+        title: 'Atlas: Compra por Lote y Calendario Financiero',
+        category: 'finanzas',
+        icon: 'CalendarDays',
+        route: '/admin/tesoreria-estrategica',
+        roles: ['Owner'],
+        summary: 'Evaluá propuestas de compra y vencimientos con los registros actuales del sistema, separados en ARS y USD.',
+        steps: [
+            { title: 'Ingresar y actualizar', body: 'Validá tu PIN de Tesorería y abrí Decisiones. Revisá la fecha de corte, las fuentes y las advertencias antes de calcular.' },
+            { title: 'Armar una compra', body: 'En Compra por Lote seleccioná o ingresá las unidades de tu propuesta. Completá precios, gastos, participación propia, fechas y estimaciones de venta. Compará la inversión y el efecto sobre el piso de caja.' },
+            { title: 'Consultar vencimientos', body: 'En Calendario Financiero elegí moneda, horizonte y escenario. Abrí cada evento para consultar su origen y saldo pendiente. Los cobros previstos requieren confirmación antes de comprometer una compra.' },
+            { title: 'Guardar escenarios', body: 'Guardá la propuesta o el escenario con un nombre para retomarlo. Al recuperarlo, revisá los datos actuales y las fechas: guardar una simulación no registra pagos, compras ni movimientos de caja.' }
+        ],
+        tips: ['Un dato pendiente de conciliación debe revisarse en su registro de origen; no reemplaces un saldo desconocido por cero.', 'ARS y USD se calculan por separado. Las ventas estimadas son supuestos de planificación.'],
+        keywords: ['atlas', 'compra por lote', 'calendario financiero', 'simulacion', 'liquidez', 'propuestas', 'escenarios']
+    },
+    {
+        id: 'atlas-control-publicaciones',
+        emoji: '🔎',
+        title: 'Atlas: control de publicaciones y revisión de precios',
+        category: 'comercial',
+        icon: 'CheckSquare',
+        route: '/admin/agenda/publicaciones',
+        roles: ['Owner', 'Ventas', 'Contenido autorizado'],
+        summary: 'Asigná revisiones, documentá diferencias y verificá las correcciones con evidencia.',
+        steps: [
+            { title: 'Preparar el circuito', body: 'Dirección revisa Puesta en marcha de publicaciones, configura los horarios laborales y asigna unidades a vendedores activos con sus canales. Puede sincronizar las tareas manualmente.' },
+            { title: 'Verificar y corregir', body: 'El vendedor completa el checklist. Si encuentra un error, registra la diferencia, la propuesta y la evidencia. El responsable documenta la corrección y el vendedor vuelve a verificar antes del cierre.' },
+            { title: 'Revisar el precio', body: 'Dirección ingresa comparables recientes de la misma moneda y registra su recomendación. Se requieren tres referencias vigentes para calcular la mediana. La autorización deja historial del precio vigente.' }
+        ],
+        tips: ['Las revisiones y correcciones de canales externos se realizan por las personas responsables.', 'La agenda automática requiere habilitación del servidor; el panel informa si está habilitada.'],
+        keywords: ['atlas', 'publicaciones', 'comparables', 'precios', 'auditoria', 'asignaciones', 'correcciones']
+    },
+    {
+        id: 'academy-procedimientos-internos',
+        emoji: '📚',
+        title: 'Academy: procedimientos internos',
+        category: 'administracion',
+        icon: 'BookOpen',
+        route: '/admin/academy/procedimientos',
+        roles: ['Owner', 'Ventas', 'Gestoría', 'Administrativo', 'Contenido autorizado'],
+        summary: 'Mantené versiones aprobadas de los procedimientos y registrá su lectura y comprensión.',
+        steps: [
+            { title: 'Preparar contenido', body: 'El propietario carga los borradores iniciales o crea un procedimiento. Revisa responsables, pasos y criterios con el equipo antes de enviarlo a revisión.' },
+            { title: 'Revisar y publicar', body: 'Los procedimientos de Gestoría y Administración requieren validación técnica. El propietario aprueba y pone en vigencia la versión revisada. Los borradores no se muestran al personal.' },
+            { title: 'Asignar y acompañar', body: 'Asigná lecturas a los roles correspondientes e incorporá al personal nuevo. Cada empleado registra lectura, evaluación cuando exista y comprensión. El propietario consulta las dificultades reportadas para revisar el contenido.' }
+        ],
+        tips: ['Los borradores operativos deben adaptarse a la agencia y aprobarse antes de aplicarse.', 'Al publicar una versión nueva se conserva el historial y se requiere una lectura nueva.'],
+        keywords: ['academy', 'procedimientos', 'manual', 'borradores', 'lecturas', 'evaluaciones', 'dificultades']
+    },
 
     // ---------------------------------------------------------
     // CATEGORÍA: PRIMEROS PASOS

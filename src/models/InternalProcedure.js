@@ -10,12 +10,14 @@ const version = new mongoose.Schema({
     publishedBy: String, publishedAt: Date,
     archivedBy: String, archivedAt: Date, archiveNote: String,
     assignedAt: Date, assignedEmployees: [String],
+    assignments: [{ _id: false, employeeId: String, assignedAt: Date, assignedBy: String }],
     history: [{ _id: false, action: String, by: String, date: Date, note: String }]
 }, { _id: false });
 const procedure = new mongoose.Schema({
     _id: String,
     group: { type: String, enum: ['sales', 'registry', 'admin', 'content'], required: true },
     revision: { type: Number, default: 0 },
+    creationDigest: { type: String, select: false },
     versions: [version]
 }, { timestamps: true });
 const reading = new mongoose.Schema({

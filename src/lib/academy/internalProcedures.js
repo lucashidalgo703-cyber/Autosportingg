@@ -23,6 +23,10 @@ export const procedureSections = {
 };
 export const contexts = { stock: ['sales-12', 'content-6'], clientes: ['sales-1', 'sales-2'],
     ventas: ['sales-9', 'sales-7'], gestoria: ['registry-2'], finanzas: ['admin-1', 'admin-5'], facturacion: ['admin-1'] };
+// New procedures have no catalog ID. Keep them discoverable in the operational
+// modules of their group, after checking the reader's role on the server.
+export const contextGroups = { stock: ['sales', 'content'], clientes: ['sales'], ventas: ['sales'],
+    gestoria: ['registry'], finanzas: ['admin'], facturacion: ['admin'] };
 export const contentPermission = 'publication.content.correct';
 export const procedureKey = (group, index) => group + '-' + (index + 1);
 

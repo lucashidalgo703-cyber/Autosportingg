@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useAuth } from '../../../../context/AuthContext';
 import { canReadPublicationQuality } from '../../../../utils/adminPermissions';
 import CrmPageHeader from '../../../../components/crm/ui/CrmPageHeader';
@@ -279,6 +280,18 @@ export default function PublicationQualityPage() {
         {message && <p role="status" className="text-emerald-300">{message}</p>}
         {!data && !error && <p role="status">Cargando unidades y tareas…</p>}
         {data && <>
+            {data.owner && data.readiness && <details className={card}>
+                <summary className="cursor-pointer font-semibold">Puesta en marcha de publicaciones</summary>
+                <ul className="space-y-1 text-sm">
+                    <li>Horarios laborales: {data.readiness.scheduleConfigured ? 'configurados' : 'requieren configuración'}.</li>
+                    <li>Agenda automática diaria: {data.readiness.automaticEnabled ? 'habilitada' : 'sin habilitar; podés sincronizar las tareas manualmente'}.</li>
+                    <li>Unidades disponibles sin asignar: {data.readiness.unassigned}.</li>
+                    <li>Asignaciones con vendedor inactivo o sin acceso: {data.readiness.inactiveAssignments}.</li>
+                    <li>Unidades sin comparables suficientes: {data.readiness.insufficientComparables}.</li>
+                </ul>
+                <Link href="/admin/configuracion/general" className="inline-block text-sm text-sky-300 underline">Configurar horarios laborales</Link>
+                <p className="text-xs text-crm-fg-muted">Asigná un vendedor activo, elegí los canales y marcá las unidades listas para publicar. La referencia de mercado necesita tres comparables vigentes de la misma moneda.</p>
+            </details>}
             {data.owner && <nav className="flex flex-wrap gap-2" aria-label="Control de publicaciones">
                 {[['tasks', 'Auditorías'], ['assign', 'Asignaciones'], ['prices', 'Rotación Estratégica · Precios'], ['practice', 'Prácticas']].map(([key, label]) =>
                     <button key={key} className={button} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}

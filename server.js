@@ -113,6 +113,7 @@ import { createVehicleInvoiceRouter, createVehicleInvoiceFileRouter } from './sr
 import { createFinancialPilotRouter } from './src/routes/financialPilotRoutes.js';
 import { createCapitalHistoryRouter, capitalHistoryCronHandler } from './src/routes/capitalHistoryRoutes.js';
 import { createAtlasPublicationRouter, atlasPublicationCron } from './src/routes/atlasPublicationRoutes.js';
+import { createAtlasFinancialPlanningRouter } from './src/routes/atlasFinancialPlanningRoutes.js';
 import { createInternalProcedureRouter } from './src/routes/internalProcedureRoutes.js';
 import { createAcademyRouter } from './src/routes/academyRoutes.js';
 import { createProfitabilityRouter } from './src/routes/profitabilityRoutes.js';
@@ -11987,6 +11988,10 @@ const canEvaluatePurchase = user => user?.role === ROLES.OWNER || (
     user?.role === ROLES.ADMIN && Boolean(user.id || user.userId) &&
     (process.env.PURCHASE_ANALYZER_ADMIN_IDS || '').split(',').map(id => id.trim()).includes(String(user.id || user.userId))
 );
+app.use('/api/admin/tesoreria-estrategica/atlas', createAtlasFinancialPlanningRouter({
+    authenticate: authenticateToken,
+    unlockTreasury: verifyTreasuryStrategicAuth
+}));
 registerPurchaseAnalyzer(app, {
     authenticate: authenticateToken,
     unlockTreasury: verifyTreasuryStrategicAuth,
