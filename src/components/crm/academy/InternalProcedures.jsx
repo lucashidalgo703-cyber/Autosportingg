@@ -195,7 +195,9 @@ export default function InternalProcedures({ context = '', initialQuery = '', pr
             const result = await request(token, path, payload);
             await load();
             if (path === '' && result.id) setManagedId(result.id);
-            setMessage(result.passed === false ? 'La respuesta no coincide. Revisá el procedimiento y volvé a intentar.'
+            setMessage(path === '/refresh-originals'
+                ? `${result.refreshed} borradores actualizados; ${result.alreadyCorrected} ya corregidos; ${result.skipped.length} conservados para revisión individual. No se aprobaron ni publicaron procedimientos.`
+                : result.passed === false ? 'La respuesta no coincide. Revisá el procedimiento y volvé a intentar.'
                 : result.passed === true ? 'Evaluación aprobada.' : 'Registro guardado.');
             return result;
         } catch (error) { setError(error.message); }
@@ -239,7 +241,16 @@ export default function InternalProcedures({ context = '', initialQuery = '', pr
                 <div className="flex flex-wrap gap-2">
                     <button type="button" className={button} disabled={busy} onClick={() => send('/seed', {})}>Cargar plantillas como borradores</button>
                     <button type="button" className={button} disabled={busy} onClick={() => send('/seed', { fillEmpty: true })}>Completar plantillas vacías</button>
+                    <button type="button" className={button} disabled={busy || !data.draftRefresh?.eligible}
+                        onClick={() => send('/refresh-originals', {})}>Actualizar borradores originales</button>
                 </div>
+                {data.draftRefresh && <div className="space-y-2 text-sm text-crm-fg-muted">
+                    <p>{data.draftRefresh.eligible} originales disponibles para actualizar · {data.draftRefresh.corrected} borradores con textos corregidos.</p>
+                    <p>La actualización conserva las fichas editadas y deja los textos corregidos en Borrador, para revisión. No modifica aprobaciones ni versiones vigentes.</p>
+                    {!!data.draftRefresh.skipped.length && <details><summary className="cursor-pointer">Fichas que requieren revisión individual · {data.draftRefresh.skipped.length}</summary>
+                        <ul className="mt-2 space-y-1">{data.draftRefresh.skipped.map(item => <li key={item.id}>{item.title} · {item.reason}</li>)}</ul>
+                    </details>}
+                </div>}
                 <CreateProcedure send={send} busy={busy} />
             </>}
             {data?.summary && <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">

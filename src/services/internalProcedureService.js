@@ -2,6 +2,7 @@ import { InternalProcedure, ProcedureReading } from '../models/InternalProcedure
 import AdminUser from '../models/AdminUser.js';
 import { createHash } from 'node:crypto';
 import { initialProcedureContent } from '../lib/academy/procedureDraftContent.js';
+import { originalDraftRefreshSummary } from './internalProcedureDraftRefreshService.js';
 import { categories, procedureCatalog, procedureKey, procedureRoles, procedureRolesFor, procedureSections,
     contexts, contextGroups, rankProcedures } from '../lib/academy/internalProcedures.js';
 
@@ -171,7 +172,8 @@ export async function getProcedureCenter(user, query = {}) {
             text: difficulty.text, recordedAt: difficulty.recordedAt });
     }
     difficulties.sort((a, b) => new Date(b.recordedAt) - new Date(a.recordedAt));
-    return { ...response, managed, summary, progress, difficulties, pendingEmployees: [...pendingByEmployee.values()] };
+    return { ...response, managed, summary, progress, difficulties, pendingEmployees: [...pendingByEmployee.values()],
+        draftRefresh: originalDraftRefreshSummary(docs) };
 }
 
 export async function changeProcedure(id, body, user, now = new Date()) {
