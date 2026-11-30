@@ -18,7 +18,8 @@ const errors = [], apiResponses = [], writes = [], results = [], contexts = [];
 const allowedWrites = new Set();
 try {
     console.log('Starting disposable MongoDB replica; no production credentials or data.');
-    env = await bootIsolatedReplica({ listen: false });
+    env = await bootIsolatedReplica({ listen: false,
+        initializeModels: ['AdminUser', 'Car', 'LoginSession', 'Transaction', 'Account', 'AuditLog', 'Sale'] });
     const { AdminUser, Car, Transaction, Account } = env.models;
     const { createLoginSession } = await import('../../src/services/authSessionService.js');
     const salt = crypto.randomBytes(16).toString('hex');
