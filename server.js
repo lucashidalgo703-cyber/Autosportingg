@@ -113,6 +113,7 @@ import { createVehicleInvoiceRouter, createVehicleInvoiceFileRouter } from './sr
 import { createFinancialPilotRouter } from './src/routes/financialPilotRoutes.js';
 import { createCapitalHistoryRouter, capitalHistoryCronHandler } from './src/routes/capitalHistoryRoutes.js';
 import { createAtlasPublicationRouter, atlasPublicationCron } from './src/routes/atlasPublicationRoutes.js';
+import { createInternalProcedureRouter } from './src/routes/internalProcedureRoutes.js';
 import { createAcademyRouter } from './src/routes/academyRoutes.js';
 import { createProfitabilityRouter } from './src/routes/profitabilityRoutes.js';
 import { createStockRotationRouter } from './src/routes/stockRotationRoutes.js';
@@ -611,6 +612,7 @@ app.use('/api/admin/autosporting-ai', createFinancialPilotRouter({ authenticate:
 app.use('/api/admin/capital-history', createCapitalHistoryRouter({ authenticate: authenticateToken }));
 app.use('/api/admin/publication-quality', createAtlasPublicationRouter({ authenticate: authenticateToken }));
 app.get('/api/internal/jobs/publication-quality', atlasPublicationCron);
+app.use('/api/admin/academy/procedures', createInternalProcedureRouter({ authenticate: authenticateToken }));
 app.use('/api/admin/academy', createAcademyRouter({ authenticate: authenticateToken }));
 app.use('/api/admin/profitability', createProfitabilityRouter({ authenticate: authenticateToken }));
 app.use('/api/admin/stock/rotation', createStockRotationRouter({ authenticate: authenticateToken }));

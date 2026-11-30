@@ -111,7 +111,8 @@ export const roleTrainingSections = [
     ['tutor', 'Consultar al tutor', 'Dudas de procedimientos, objeciones y expedientes sin riesgo.'],
     ['aprender-del-error', 'Aprender del error', 'Reflexión guiada, plan de mejora individual y privacidad.'],
     ['progreso', 'Mi progreso', 'Módulos completados, prácticas realizadas y competencias demostradas.'],
-    ['gestion', 'Gestión de capacitación', 'Asignación de recorridos y supervisión formativa autorizada.']
+    ['gestion', 'Gestión de capacitación', 'Asignación de recorridos y supervisión formativa autorizada.'],
+    ['procedimientos', 'Procedimientos Internos', 'Consulta operativa por rol y confirmación de lectura.']
 ];
 
 export const getTrackByRole = role => {

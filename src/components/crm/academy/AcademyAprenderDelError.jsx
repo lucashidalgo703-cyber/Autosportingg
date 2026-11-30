@@ -8,6 +8,9 @@ import { ERROR_CATEGORIES, IMPROVEMENT_STATUS, createErrorReflection, validateEr
 import { ROLE_MODULES } from '../../../lib/academy/roleModules';
 import { ROLE_SIMULATIONS } from '../../../lib/academy/roleSimulations';
 
+const procedureTopics = { ventas: 'consultas', negociacion: 'negociación', permutas: 'permuta', gestoria: 'expediente',
+    facturacion: 'comprobantes', comunicacion: 'coordinación', procedimientos: 'autorización' };
+
 export default function AcademyAprenderDelError() {
     const { user } = useAuth();
     const { progress, addErrorReflection, updateErrorReflection } = useAcademyProgress();
@@ -585,6 +588,8 @@ export default function AcademyAprenderDelError() {
                                 <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/10 p-3.5 space-y-1">
                                     <strong className="text-emerald-400 block font-bold">5. Plan de mejora y verificación</strong>
                                     <p className="text-zinc-200 leading-relaxed whitespace-pre-line font-medium">{selectedReflection.planMejora}</p>
+                                    <Link href={'/admin/academy/procedimientos?q=' + encodeURIComponent(procedureTopics[selectedReflection.categoria] || '')}
+                                        className="text-sm text-sky-300 underline">Consultar procedimientos relacionados</Link>
                                     {selectedReflection.fechaCompromiso && (
                                         <div className="text-[11px] text-zinc-400 mt-1">
                                             Fecha objetivo de revisión: <strong className="text-white">{selectedReflection.fechaCompromiso}</strong>
