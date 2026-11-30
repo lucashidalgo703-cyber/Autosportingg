@@ -13,6 +13,7 @@ import AcademyAprenderDelError from '../../../../components/crm/academy/AcademyA
 import AcademyNegociacion from '../../../../components/crm/academy/AcademyNegociacion';
 import AcademyGestion from '../../../../components/crm/academy/AcademyGestion';
 import AcademyDesafioDiario from '../../../../components/crm/academy/AcademyDesafioDiario';
+import InternalProcedures from '../../../../components/crm/academy/InternalProcedures';
 
 export default async function AcademySectionPage({ params, searchParams }) {
     const { section } = await params;
@@ -31,6 +32,11 @@ export default async function AcademySectionPage({ params, searchParams }) {
     if (section === 'aprender-del-error') return <AcademyAprenderDelError />;
     if (section === 'progreso') return <AcademyProgress />;
     if (section === 'gestion') return <AcademyGestion />;
+    if (section === 'procedimientos') {
+        const query = await searchParams;
+        return <InternalProcedures context={typeof query?.context === 'string' ? query.context : ''}
+            initialQuery={typeof query?.q === 'string' ? query.q.slice(0, 180) : ''} practice={query?.mode === 'practice'} />;
+    }
 
     // Secciones del Catálogo Financiero Original (100% preservadas)
     if (section === 'cursos') {

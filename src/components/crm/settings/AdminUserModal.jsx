@@ -2,8 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { X, Save, AlertCircle } from 'lucide-react';
 import { ROLES, PERMISSIONS, DEFAULT_ROLE_PERMISSIONS, canReadStockNegotiation, isSalesRole, roleLabel } from '../../../utils/adminPermissions';
 import RoleAccessDetails from './RoleAccessDetails';
+import { useAuth } from '../../../context/AuthContext';
 
 export default function AdminUserModal({ user, onClose, onSave }) {
+    const { user: currentUser } = useAuth();
     const isEditing = !!user;
 
     const [formData, setFormData] = useState({
@@ -137,6 +139,14 @@ export default function AdminUserModal({ user, onClose, onSave }) {
                                     El rol define los permisos automáticos. Un Owner tiene acceso total. Un Admin no puede eliminar al Owner.
                                 </p>
                             </div>
+                            {currentUser?.role === ROLES.OWNER && formData.role !== ROLES.OWNER && <label className="flex items-start gap-3 rounded-xl border border-crm-border bg-crm-bg p-4 text-sm text-crm-fg">
+                                <input type="checkbox" checked={currentPermissions.includes(PERMISSIONS.PUBLICATION_CONTENT_CORRECT)} onChange={event => setFormData(previous => {
+                                    const permissions = previous.permissions.length ? previous.permissions : (DEFAULT_ROLE_PERMISSIONS[previous.role] || []);
+                                    return { ...previous, permissions: event.target.checked ? [...new Set([...permissions, PERMISSIONS.PUBLICATION_CONTENT_CORRECT])]
+                                        : permissions.filter(permission => permission !== PERMISSIONS.PUBLICATION_CONTENT_CORRECT) };
+                                })} />
+                                <span>Autorizar correcciones de contenido y publicaciones asignadas</span>
+                            </label>}
                             {canHaveNegotiation && <label className="flex items-start gap-3 rounded-xl border border-crm-border bg-crm-bg p-4 text-sm text-crm-fg">
                                 <input type="checkbox" className="mt-1 h-4 w-4" checked={negotiationEnabled} onChange={event => setFormData(previous => {
                                     const permissions = previous.permissions.length ? previous.permissions : (DEFAULT_ROLE_PERMISSIONS[previous.role] || []);

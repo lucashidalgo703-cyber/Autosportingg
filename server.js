@@ -112,6 +112,8 @@ import { createStockNegotiationRouter } from './src/routes/stockNegotiationRoute
 import { createVehicleInvoiceRouter, createVehicleInvoiceFileRouter } from './src/routes/vehicleInvoiceRoutes.js';
 import { createFinancialPilotRouter } from './src/routes/financialPilotRoutes.js';
 import { createCapitalHistoryRouter, capitalHistoryCronHandler } from './src/routes/capitalHistoryRoutes.js';
+import { createAtlasPublicationRouter, atlasPublicationCron } from './src/routes/atlasPublicationRoutes.js';
+import { createInternalProcedureRouter } from './src/routes/internalProcedureRoutes.js';
 import { createAcademyRouter } from './src/routes/academyRoutes.js';
 import { createProfitabilityRouter } from './src/routes/profitabilityRoutes.js';
 import { createStockRotationRouter } from './src/routes/stockRotationRoutes.js';
@@ -608,6 +610,9 @@ app.use('/api/admin/vehicle-invoices', createVehicleInvoiceRouter({ authenticate
 app.use('/api/vehicle-invoice-files', createVehicleInvoiceFileRouter());
 app.use('/api/admin/autosporting-ai', createFinancialPilotRouter({ authenticate: authenticateToken }));
 app.use('/api/admin/capital-history', createCapitalHistoryRouter({ authenticate: authenticateToken }));
+app.use('/api/admin/publication-quality', createAtlasPublicationRouter({ authenticate: authenticateToken }));
+app.get('/api/internal/jobs/publication-quality', atlasPublicationCron);
+app.use('/api/admin/academy/procedures', createInternalProcedureRouter({ authenticate: authenticateToken }));
 app.use('/api/admin/academy', createAcademyRouter({ authenticate: authenticateToken }));
 app.use('/api/admin/profitability', createProfitabilityRouter({ authenticate: authenticateToken }));
 app.use('/api/admin/stock/rotation', createStockRotationRouter({ authenticate: authenticateToken }));
@@ -839,6 +844,9 @@ app.post('/api/admin/users', authenticateToken, requirePermission(PERMISSIONS.US
 
         if (role && !Object.values(ROLES).includes(role)) return res.status(400).json({ message: 'Rol no válido.' });
         if (permissions && (!Array.isArray(permissions) || permissions.some(permission => !Object.values(PERMISSIONS).includes(permission)))) return res.status(400).json({ message: 'Permisos no válidos.' });
+        if (req.user.role !== 'owner' && permissions?.includes(PERMISSIONS.PUBLICATION_CONTENT_CORRECT)) {
+            return res.status(403).json({ message: 'Sólo el propietario puede autorizar correcciones de contenido.' });
+        }
         if (role === ROLES.OWNER && req.user.role !== ROLES.OWNER) return res.status(403).json({ message: 'Sólo el titular puede asignar el rol Owner.' });
         if (typeof name !== 'string' || !name.trim() || typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || typeof password !== 'string' || password.length < 8) {
             return res.status(400).json({ message: 'Completá nombre, email válido y contraseña de al menos 8 caracteres.' });
@@ -886,6 +894,10 @@ app.patch('/api/admin/users/:id', authenticateToken, requirePermission(PERMISSIO
         if (!userToUpdate) return res.status(404).json({ message: 'Usuario no encontrado' });
         if (role && !Object.values(ROLES).includes(role)) return res.status(400).json({ message: 'Rol no válido.' });
         if (permissions && (!Array.isArray(permissions) || permissions.some(permission => !Object.values(PERMISSIONS).includes(permission)))) return res.status(400).json({ message: 'Permisos no válidos.' });
+        if (req.user.role !== 'owner' && permissions && permissions.includes(PERMISSIONS.PUBLICATION_CONTENT_CORRECT) !==
+            Boolean(userToUpdate.permissions?.includes(PERMISSIONS.PUBLICATION_CONTENT_CORRECT))) {
+            return res.status(403).json({ message: 'Sólo el propietario puede cambiar el permiso de corrección de contenido.' });
+        }
         if ((userToUpdate.role === ROLES.OWNER || role === ROLES.OWNER) && req.user.role !== ROLES.OWNER) return res.status(403).json({ message: 'Sólo el titular puede modificar una cuenta Owner o asignar ese rol.' });
         if (email !== undefined && (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))) return res.status(400).json({ message: 'Email no válido.' });
 
@@ -2622,6 +2634,10 @@ app.patch('/api/admin/cars/:id', authenticateToken, requirePermission(PERMISSION
             });
         }
 
+        if (typeof otherUpdates.visibleEnWeb === 'boolean' && otherUpdates.visibleEnWeb !== (car.visibleEnWeb !== false)) {
+            newAuditLogs.push({ action: 'VISIBILIDAD', field: 'visibleEnWeb', oldValue: car.visibleEnWeb !== false,
+                newValue: otherUpdates.visibleEnWeb, details: 'Visibilidad de la publicación actualizada.', user, source: 'CRM_V2' });
+        }
         if (otherUpdates.status !== undefined && otherUpdates.status !== oldStatus) {
             newAuditLogs.push({
                 action: 'ESTADO',
@@ -9123,11 +9139,11 @@ app.get('/api/admin/crm-tasks', authenticateToken, requirePermission(PERMISSIONS
     try {
         await connectDB();
         res.setHeader('Cache-Control', 'no-store, max-age=0');
-        const query = req.query.scope === 'my-space'
-            ? { assignedTo: req.user.id }
-            : canAdministerPersonalTasks(req.user) ? {} : {
-                $or: [{ description: { $not: mySpaceTaskMarker } }, { assignedTo: req.user.id }]
-            };
+        const query = req.query.scope === 'my-space' ? { assignedTo: req.user.id }
+            : req.user.role === 'owner' ? {}
+                : { $or: [{ source: { $ne: 'publication_quality' },
+                    ...(!canAdministerPersonalTasks(req.user) && { description: { $not: mySpaceTaskMarker } }) },
+                { assignedTo: req.user.id }] };
         const tasks = await CrmTask.find(query)
             .populate('clientId', 'firstName lastName fullName phone')
             .populate('vehicleId', 'brand name plate')
@@ -9154,6 +9170,9 @@ app.post('/api/admin/crm-tasks', authenticateToken, requirePermission(PERMISSION
         };
 
         const taskData = { ...req.body };
+        if (taskData.source === 'publication_quality' || Object.hasOwn(taskData, 'publication')) {
+            return res.status(403).json({ message: 'Usá Control de publicaciones.' });
+        }
         if (taskData.clientId) taskData.clientId = cleanObjectId(taskData.clientId);
         if (taskData.vehicleId) taskData.vehicleId = cleanObjectId(taskData.vehicleId);
         if (taskData.saleId) taskData.saleId = cleanObjectId(taskData.saleId);
@@ -9184,6 +9203,9 @@ app.patch('/api/admin/crm-tasks/:id', authenticateToken, requirePermission(PERMI
         const updateData = { ...req.body };
         const task = await CrmTask.findById(req.params.id);
         if (!task) return res.status(404).json({ message: 'Task not found' });
+        if (task.source === 'publication_quality' || updateData.source === 'publication_quality' || Object.hasOwn(updateData, 'publication')) {
+            return res.status(403).json({ message: 'Usá Control de publicaciones.' });
+        }
 
         const wasPersonal = isPersonalCrmTask(task.description);
         const becomesPersonal = isPersonalCrmTask(updateData.description === undefined ? task.description : updateData.description);
@@ -9324,7 +9346,9 @@ app.get('/api/admin/notifications', authenticateToken, async (req, res) => {
 
         // 2. TAREAS (CrmTasks)
         if (canReadTasks) {
-            const tasksQuery = { status: 'pendiente' };
+            const tasksQuery = { status: 'pendiente', ...(req.user.role === 'owner' ? {} : {
+                $or: [{ source: { $ne: 'publication_quality' } }, { assignedTo: req.user.id }]
+            }) };
             const tasks = await CrmTask.find(tasksQuery)
                 .select('title dueDate status assignedTo')
                 .lean();

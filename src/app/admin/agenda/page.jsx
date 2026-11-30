@@ -1,5 +1,9 @@
 "use client";
 import toast from 'react-hot-toast';
+import Link from 'next/link';
+import { useAuth } from '../../../context/AuthContext';
+import { canReadPublicationQuality } from '../../../utils/adminPermissions';
+import { useRouter } from 'next/navigation';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
     AlertCircle,
@@ -152,6 +156,8 @@ function EventListRow({ event, onCompleteCrmTask, onCompleteLeadTask, onEditCrmT
 }
 
 export default function AdminAgendaPage() {
+    const { user } = useAuth();
+    const router = useRouter();
     const { leads, loading: loadingLeads, error: errorLeads, fetchLeads, updateTaskStatus } = useAdminLeads();
     const { tasks: crmTasks, loading: loadingTasks, error: errorTasks, fetchTasks, createTask: createCrmTask, updateTask: updateCrmTask } = useAdminCrmTasks();
 
@@ -222,6 +228,10 @@ export default function AdminAgendaPage() {
     };
 
     const handleCompleteCrmTask = async (taskId) => {
+        if (crmTasks.find(task => task._id === taskId)?.source === 'publication_quality') {
+            router.push('/admin/agenda/publicaciones');
+            return;
+        }
         try {
             await updateCrmTask(taskId, { status: 'completada' });
         } catch (error) {
@@ -230,6 +240,10 @@ export default function AdminAgendaPage() {
     };
 
     const handleEditCrmTask = (task) => {
+        if (task?.source === 'publication_quality') {
+            router.push('/admin/agenda/publicaciones');
+            return;
+        }
         setSelectedTaskForEdit(task);
         setTaskDefaultData(null);
         setIsCrmTaskModalOpen(true);
@@ -539,6 +553,9 @@ export default function AdminAgendaPage() {
                 </div>
 
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    {canReadPublicationQuality(user) && <Link href="/admin/agenda/publicaciones" className="rounded-lg border border-crm-border bg-crm-surface px-4 py-2 text-sm font-semibold">
+                        Control de publicaciones
+                    </Link>}
                     <button
                         type="button"
                         className="m-0 inline-flex h-9 appearance-none items-center justify-center gap-2 rounded-lg border border-crm-border bg-crm-surface px-4 text-sm font-bold text-white transition-colors hover:bg-crm-border"

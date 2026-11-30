@@ -15,6 +15,7 @@ export const PERMISSIONS = {
     STOCK_MEDIA_WRITE: 'stock.media.write',
     STOCK_PUBLISH: 'stock.publish',
     STOCK_SUBMIT: 'stock.submit',
+    PUBLICATION_CONTENT_CORRECT: 'publication.content.correct',
     STOCK_NEGOTIATION_READ: 'stock.negotiation.read',
     CLIENTES_READ: 'clientes.read',
     CLIENTES_WRITE: 'clientes.write',
@@ -115,7 +116,7 @@ export const PERMISSIONS = {
 export const DEFAULT_ROLE_PERMISSIONS = {
     [ROLES.OWNER]: Object.values(PERMISSIONS), // Acceso total
     [ROLES.ADMIN]: Object.values(PERMISSIONS).filter(p => ![PERMISSIONS.TRASH_DELETE, PERMISSIONS.FACTURACION_READ, PERMISSIONS.FACTURACION_WRITE,
-        PERMISSIONS.CAPITAL_HISTORY_READ, PERMISSIONS.CAPITAL_HISTORY_WRITE].includes(p)),
+        PERMISSIONS.CAPITAL_HISTORY_READ, PERMISSIONS.CAPITAL_HISTORY_WRITE, PERMISSIONS.PUBLICATION_CONTENT_CORRECT].includes(p)),
     [ROLES.VENTAS]: [
         PERMISSIONS.STOCK_NEGOTIATION_READ,
         PERMISSIONS.STOCK_MEDIA_WRITE, PERMISSIONS.STOCK_PUBLISH,
@@ -257,6 +258,9 @@ export const crmHomeFor = user => isSalesRole(user) ? '/admin/mis-ventas' : '/ad
 
 // Shared by navigation and the route gate, including legacy dashboard paths.
 // Other modules retain their current permission checks.
+export const canReadPublicationQuality = user => user?.role === ROLES.OWNER || user?.role === ROLES.VENTAS ||
+    Boolean(user?.permissions?.includes(PERMISSIONS.PUBLICATION_CONTENT_CORRECT));
+
 export const canAccessCrmPath = (user, rawPath) => {
     if (!user || typeof rawPath !== 'string' || !rawPath.startsWith('/') || rawPath.startsWith('//') || /[\\\u0000-\u001f]/.test(rawPath)) return false;
     let path;
@@ -268,6 +272,7 @@ export const canAccessCrmPath = (user, rawPath) => {
     if (/^\/admin\/autosporting-ai(?:\/|$)/i.test(path)) return canReadFinancialPilot(user);
     if (/^\/admin\/consejo-direccion(?:\/|$)/i.test(path)) return canAccessDirectionCouncil(user);
     if (/^\/admin\/rentabilidad(?:\/|$)/i.test(path)) return canReadRentabilidad(user);
+    if (/^\/admin\/agenda\/publicaciones(?:\/|$)/i.test(path)) return canReadPublicationQuality(user);
     if (!isSalesRole(user)) return true;
     return !/^\/admin(?:$|\/(?:ventas|legacy|analitica)(?:\/|$)|\/stock\/)/i.test(path);
 };

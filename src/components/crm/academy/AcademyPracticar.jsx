@@ -49,6 +49,7 @@ export default function AcademyPracticar() {
 
     return (
         <div className="space-y-6">
+            <Link href="/admin/academy/procedimientos?mode=practice" className="inline-block text-sm font-semibold text-sky-300 underline">Evaluaciones de procedimientos vigentes</Link>
             {/* Aviso de entorno simulado */}
             <div className="rounded-xl border border-zinc-800 bg-[#0e0e12] p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-zinc-400">
                 <div className="flex items-center gap-2">
@@ -62,7 +63,7 @@ export default function AcademyPracticar() {
                 <div className="flex items-center gap-1.5 shrink-0 text-zinc-500 font-mono">
                     <span>Casos completados:</span>
                     <span className="text-white font-bold">
-                        {(progress?.roleSimulations || []).filter(s => s.score >= 70).length} / {ROLE_SIMULATIONS.length}
+                        {(progress?.roleSimulations || []).filter(s => s.score >= 70).length} / {ALL_ROLE_SIMULATIONS.length}
                     </span>
                 </div>
             </div>
