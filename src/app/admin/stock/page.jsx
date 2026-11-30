@@ -1,5 +1,6 @@
 "use client";
 import { useState, useMemo, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { Download, FileText, Plus, ExternalLink } from 'lucide-react';
 
 import CrmButton from '../../../components/crm/ui/CrmButton';
@@ -111,6 +112,7 @@ function RestrictedStockPage({ user }) {
         ) : (
             <p className="text-sm text-crm-fg-muted">No tenés permiso para consultar Negociación.</p>
         )}
+        <Link href="/admin/agenda/publicaciones" className="self-start rounded-lg border border-crm-border bg-crm-surface px-3 py-2 text-sm font-semibold">Mis revisiones de publicaciones</Link>
         {intakeOpen && <VehicleIntakeModal onClose={() => setIntakeOpen(false)}/>}
     </div>;
 }
@@ -493,6 +495,8 @@ function StockInventoryPage() {
                     subtitle={stockTab === 'rotacion' ? 'Inteligencia de rotación, precios de mercado y recuperación estratégica de capital.' : stockTab === 'negotiation' ? 'Precios de contado y ganancia proyectada de las unidades disponibles.' : 'Inventario disponible para vender. Las fichas de otros estados se conservan en el historial.'}
                     actions={
                         <>
+                            {user?.role === 'owner' && <Link href="/admin/agenda/publicaciones?view=prices" className="rounded-lg border border-crm-border bg-crm-surface px-3 py-2 text-sm font-semibold">Rotación Estratégica · Precios</Link>}
+                            {user?.role === 'owner' && <Link href="/admin/agenda/publicaciones" className="rounded-lg border border-crm-border bg-crm-surface px-3 py-2 text-sm font-semibold">Control de publicaciones</Link>}
                             <CrmButton variant="secondary" size="sm" className="gap-2" onClick={() => window.open('/catalogo', '_blank', 'noopener,noreferrer')}>
                                 <ExternalLink size={14} /> Tu catálogo
                             </CrmButton>
