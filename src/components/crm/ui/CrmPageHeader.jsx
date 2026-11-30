@@ -2,6 +2,8 @@
 
 import React from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { contexts } from '../../../lib/academy/internalProcedures';
 import { HelpCircle } from 'lucide-react';
 
 const ROUTE_HELP_MAP = {
@@ -47,6 +49,7 @@ export default function CrmPageHeader({
 }) {
     const pathname = usePathname();
     const router = useRouter();
+    const context = pathname?.split('/')[2];
 
     // Determine help topic ID based on current route
     let helpId = null;
@@ -95,6 +98,10 @@ export default function CrmPageHeader({
                 >
                     <HelpCircle size={24} />
                 </button>
+                {context && Object.hasOwn(contexts, context) && <Link href={'/admin/academy/procedimientos?context=' + context}
+                    target="_blank" rel="noopener noreferrer" className="shrink-0 text-xs font-semibold text-sky-300 hover:underline">
+                    Procedimientos
+                </Link>}
             </div>
 
             {actions && (
