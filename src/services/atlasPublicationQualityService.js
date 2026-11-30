@@ -134,11 +134,12 @@ export async function getPublicationBoard(user, vehicleId = null, now = new Date
     if (vehicleId && !validId(vehicleId)) fail(400, 'Unidad inválida.');
     const isOwner = owner(user);
     const filter = { source: qualitySource, ...(vehicleId ? { vehicleId } : {}), ...(isOwner ? {} : { assignedTo: actor(user) }) };
-    const [tasks, plans, sellers] = await Promise.all([
+    const [tasks, plans, sellers, schedule] = await Promise.all([
         CrmTask.find(filter).select('title vehicleId assignedTo dueDate createdAt completedAt status priority +publication').sort({ dueDate: -1 }).limit(250).lean(),
         PublicationPlan.find({ ...(vehicleId ? { _id: vehicleId } : {}), ...(isOwner ? {} : { seller: actor(user) }) }).select(planFields).lean(),
         isOwner ? AdminUser.find({ active: { $ne: false }, $or: [{ role: { $in: ['owner', 'ventas'] } },
-            { permissions: PERMISSIONS.PUBLICATION_CONTENT_CORRECT }] }).select('name role permissions').lean() : []
+            { permissions: PERMISSIONS.PUBLICATION_CONTENT_CORRECT }] }).select('name role permissions').lean() : [],
+        isOwner ? getSchedule() : null
     ]);
     const carIds = [...new Set([...plans.map(plan => String(plan._id)), ...tasks.map(task => String(task.vehicleId))])];
     const carQuery = vehicleId ? { _id: vehicleId } : { $or: [{ _id: { $in: carIds } }, { status: 'Disponible', sold: { $ne: true } }] };
@@ -193,7 +194,13 @@ export async function getPublicationBoard(user, vehicleId = null, now = new Date
         pending: tasks.filter(task => task.status === 'pendiente').length,
         corrected: tasks.filter(task => reviewStatus(task) === 'corrected').length,
         corrections: tasks.filter(task => task.publication.kind === 'correction').length },
-        ...(isOwner ? { users: sellers.map(user => ({ id: String(user._id), name: user.name,
+        ...(isOwner ? { readiness: {
+            scheduleConfigured: Boolean(workingDeadline(now, schedule)),
+            automaticEnabled: Boolean(process.env.CRON_SECRET?.trim()) && process.env.AUTOSPORTING_ATLAS_PUBLICATION_SCHEDULE === '1',
+            unassigned: units.filter(unit => unit.status === 'Disponible' && !unit.plan).length,
+            inactiveAssignments: plans.filter(plan => !sellers.some(user => user.role === 'ventas' && sameId(user._id, plan.seller))).length,
+            insufficientComparables: units.filter(unit => unit.evaluation?.marketStatus === 'insuficiente').length
+        }, users: sellers.map(user => ({ id: String(user._id), name: user.name,
             seller: user.role === 'ventas', correction: canCorrectContent(user) })),
         supervisor: { sampleLimit: 250,
             sellers: sellers.filter(user => user.role === 'ventas').map(user => {

@@ -143,11 +143,24 @@ export function simulatePurchaseLot({ vehicles, combinations, balances, start, o
             const payments = terms.payments || [{ date: start, amount: own }];
             assert(Array.isArray(payments) && payments.length <= 40 && payments.every(item => money(item.amount) && dayOf(start, item.date) >= 0 &&
                 dayOf(start, item.date) <= 90) && sum(payments.map(item => item.amount)) === own, 'El plan de pagos debe cubrir exactamente el capital propio.');
-            const forecast = atlasFinancialCalendar({ start, horizon: 90, scenario: 'confirmed', balances,
-                events: [...obligations.filter(item => item.currency === currency && item.direction === 'out'),
+            const receipts = terms.receipts || [];
+            assert(Array.isArray(receipts) && receipts.length <= 100 && receipts.every(item => money(item.amount) && item.amount > 0 &&
+                dayOf(start, item.date) >= 0 && dayOf(start, item.date) <= 90 && (!item.currency || item.currency === currency)),
+            'Cada cobro propio estimado requiere importe positivo, moneda compatible y fecha dentro de 90 días.');
+            const committedEvents = [...obligations.filter(item => item.currency === currency && item.direction === 'out'),
                     ...payments.map((payment, index) => ({ id: 'lot:' + combination.id + ':' + currency + ':' + index,
                         sourceId: combination.id, currency, direction: 'out', status: 'confirmado',
-                        amount: payment.amount, date: payment.date }))] }).currencies[currency];
+                        amount: payment.amount, date: payment.date }))];
+            // Capacity never depends on estimated sales. A separate hypothetical
+            // projection shows the effect of explicitly entered own collections.
+            const forecast = atlasFinancialCalendar({ start, horizon: 90, scenario: 'confirmed', balances, events: committedEvents }).currencies[currency];
+            const collectionProjection = receipts.length ? atlasFinancialCalendar({ start, horizon: 90, scenario: 'base', balances,
+                events: [...committedEvents,
+                    ...receipts.map((receipt, index) => ({ id: 'receipt:' + combination.id + ':' + currency + ':' + index,
+                        sourceId: combination.id, currency, direction: 'in', status: 'previsto', amount: receipt.amount, date: receipt.date }))] }).currencies[currency] : null;
+            let collected = 0;
+            const capitalRecoveryDate = own === 0 ? start : [...receipts].sort((a, b) => a.date.localeCompare(b.date))
+                .find(receipt => { collected = sum([collected, receipt.amount]); return collected >= own; })?.date || null;
             const results = Object.fromEntries(['conservative', 'base', 'favorable'].map(key => {
                 if (!units.every(unit => unit.sale?.[key] != null)) return [key, null];
                 const sales = sum(units.map(unit => unit.sale[key]));
@@ -160,6 +173,8 @@ export function simulatePurchaseLot({ vehicles, combinations, balances, start, o
                 obligations: sum(obligations.filter(item => item.currency === currency && item.direction === 'out' && item.status !== 'anulado')
                     .map(item => item.amount - sum((item.settled || []).map(payment => payment.amount)))),
                 minimumFloor: forecast.floor, floorDeficit: forecast.gap ?? null, remainingCapacity: forecast.capacity ?? null,
+                projectedCollections: sum(receipts.map(receipt => receipt.amount)), capitalRecoveryDate,
+                projection: forecast, collectionProjection: collectionProjection ? { ...collectionProjection, estimated: true } : null,
                 slowestRotation: units.every(unit => unit.rotation != null) ? Math.max(...units.map(unit => unit.rotation)) : null };
         }
         return { id: combination.id, currencies: budgets };

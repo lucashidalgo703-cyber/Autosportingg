@@ -66,7 +66,7 @@ function EmployeeActions({ row, send, busy }) {
     </div>;
 }
 
-function Editor({ doc, version, send, busy }) {
+function Editor({ doc, version, send, busy, createRequest = null }) {
     const content = version.content;
     const [draft, setDraft] = useState(() => ({
         ...content, ...Object.fromEntries(Object.keys(procedureSections).map(key => [key, (content[key] || []).join('\n')]))
@@ -82,7 +82,8 @@ function Editor({ doc, version, send, busy }) {
         const payload = { title: draft.title, responsible: draft.responsible, objective: draft.objective, roles: draft.roles,
             ...Object.fromEntries(Object.keys(procedureSections).map(key => [key, lines(draft[key])])) };
         if (quizEnabled) payload.quiz = { question, options: lines(answers), correct: Number(correct) - 1 };
-        send('/' + doc.id + '/workflow', { action: 'edit', revision: doc.revision, note, content: payload });
+        if (createRequest) send('', { ...createRequest, note, content: payload });
+        else send('/' + doc.id + '/workflow', { action: 'edit', revision: doc.revision, note, content: payload });
     }} className="space-y-3">
         <div className="grid gap-2 lg:grid-cols-2">
             {Object.entries({ title: 'Nombre', responsible: 'Responsable', objective: 'Objetivo' }).map(([key, label]) => <label key={key} className="text-sm">
@@ -105,13 +106,34 @@ function Editor({ doc, version, send, busy }) {
             <label className="text-sm">Opciones, una por línea<textarea required value={answers} onChange={event => setAnswers(event.target.value)} className={input} /></label>
             <label className="text-sm">Número de respuesta correcta<input required type="number" min="1" max="5" value={correct} onChange={event => setCorrect(event.target.value)} className={input} /></label>
         </div>}
-        <label className="block text-sm">Motivo de edición<input required maxLength={800} value={note} onChange={event => setNote(event.target.value)} className={input} /></label>
-        <button className={button} disabled={busy}>Guardar borrador</button>
+        <label className="block text-sm">{createRequest ? 'Motivo del alta' : 'Motivo de edición'}<input required maxLength={800} value={note} onChange={event => setNote(event.target.value)} className={input} /></label>
+        <button className={button} disabled={busy}>{createRequest ? 'Crear borrador' : 'Guardar borrador'}</button>
     </form>;
+}
+
+function CreateProcedure({ send, busy }) {
+    const [group, setGroup] = useState('sales');
+    const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+    const blank = { title: '', objective: '', responsible: '', roles: [...procedureRoles[group]],
+        ...Object.fromEntries(Object.keys(procedureSections).map(key => [key, []])) };
+    const create = async (path, payload) => {
+        const result = await send(path, payload);
+        if (result) setRequestId(crypto.randomUUID());
+        return result;
+    };
+    return <details className={card}>
+        <summary className="cursor-pointer font-semibold">Crear un procedimiento nuevo</summary>
+        <p className="text-sm text-crm-fg-muted">Se guarda como borrador y sigue el mismo circuito de revisión y aprobación.</p>
+        <label className="block text-sm">Categoría del nuevo procedimiento<select className={input} value={group} disabled={busy} onChange={event => {
+            setGroup(event.target.value); setRequestId(crypto.randomUUID());
+        }}>{Object.entries(categories).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+        <Editor key={group + ':' + requestId} doc={{ group }} version={{ content: blank }} send={create} busy={busy} createRequest={{ group, requestId }} />
+    </details>;
 }
 
 function Workflow({ doc, owner, send, busy }) {
     const latest = doc.versions.at(-1);
+    const current = doc.versions.find(version => version.state === 'current');
     const [note, setNote] = useState('');
     const [assign, setAssign] = useState(true);
     const actions = owner ? ({
@@ -130,7 +152,13 @@ function Workflow({ doc, owner, send, busy }) {
         <label className="block text-sm">Motivo de la transición<input value={note} onChange={event => setNote(event.target.value)} maxLength={800} className={input} /></label>
         {latest.state === 'approved' && <label className="block text-sm"><input type="checkbox" checked={assign} onChange={event => setAssign(event.target.checked)} /> Asignar lectura al personal activo de los roles seleccionados</label>}
         <div className="flex flex-wrap gap-2">{actions.map(([action, label]) => <button type="button" key={action} className={button} disabled={busy || !note.trim()}
-            onClick={() => send('/' + doc.id + '/workflow', { action, revision: doc.revision, note, assign })}>{label}</button>)}</div>
+            onClick={() => send('/' + doc.id + '/workflow', { action, revision: doc.revision, note, assign })}>{label}</button>)}
+            {owner && current && <button type="button" className={button} disabled={busy || !note.trim()}
+                onClick={() => send('/' + doc.id + '/workflow', { action: 'assign', revision: doc.revision, version: current.number, note })}>
+                Asignar lectura a personal nuevo · V{current.number}
+            </button>}
+        </div>
+        {owner && current && <p className="text-xs text-crm-fg-muted">Incorpora al personal activo autorizado que todavía no tiene asignada esta versión. Conserva las lecturas anteriores.</p>}
         {owner && <details>
             <summary className="cursor-pointer text-sm">Historial de versiones</summary>
             <ul className="mt-2 space-y-2 text-sm">{[...doc.versions].reverse().map(version => <li key={version.number}>
@@ -166,8 +194,10 @@ export default function InternalProcedures({ context = '', initialQuery = '', pr
         try {
             const result = await request(token, path, payload);
             await load();
+            if (path === '' && result.id) setManagedId(result.id);
             setMessage(result.passed === false ? 'La respuesta no coincide. Revisá el procedimiento y volvé a intentar.'
                 : result.passed === true ? 'Evaluación aprobada.' : 'Registro guardado.');
+            return result;
         } catch (error) { setError(error.message); }
         finally { setBusy(false); }
     };
@@ -204,7 +234,14 @@ export default function InternalProcedures({ context = '', initialQuery = '', pr
             </details>)}
         </>}
         {view === 'manage' && managerial && <>
-            {data?.owner && <button type="button" className={button} disabled={busy} onClick={() => send('/seed', {})}>Cargar plantillas como borradores</button>}
+            {data?.owner && <>
+                <p className="text-sm text-crm-fg-muted">Los 43 borradores operativos requieren revisión del responsable y del propietario antes de ponerse en vigencia. La carga conserva las fichas existentes.</p>
+                <div className="flex flex-wrap gap-2">
+                    <button type="button" className={button} disabled={busy} onClick={() => send('/seed', {})}>Cargar plantillas como borradores</button>
+                    <button type="button" className={button} disabled={busy} onClick={() => send('/seed', { fillEmpty: true })}>Completar plantillas vacías</button>
+                </div>
+                <CreateProcedure send={send} busy={busy} />
+            </>}
             {data?.summary && <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">
                 {Object.entries({ active: 'Vigentes', pendingApproval: 'Pendientes de revisión', unread: 'Lecturas pendientes', understood: 'Comprensiones confirmadas',
                     evaluated: 'Evaluaciones aprobadas', difficulties: 'Dificultades registradas' }).map(([key, label]) =>
@@ -217,6 +254,13 @@ export default function InternalProcedures({ context = '', initialQuery = '', pr
                 <ul className="space-y-2 text-sm">{data.pendingEmployees.map(employee => <li key={employee.id}>
                     <strong>{employee.name}</strong><ul className="pl-4 text-crm-fg-muted">{employee.procedures.map(item =>
                         <li key={item.title + item.version}>{item.title} · V{item.version} · Asignado el {date(item.assignedAt)}</li>)}</ul>
+                </li>)}</ul>
+            </details>}
+            {!!data?.difficulties?.length && <details className={card}><summary className="cursor-pointer">Detalle de dificultades registradas</summary>
+                <ul className="space-y-3 text-sm">{data.difficulties.map((item, index) => <li key={item.procedureId + ':' + item.version + ':' + item.employeeId + ':' + index}>
+                    <p className="font-semibold">{item.title} · V{item.version}{!item.current && ' · Archivada'}</p>
+                    <p className="text-crm-fg-muted">{item.employeeName} · {date(item.recordedAt)}</p>
+                    <p className="whitespace-pre-wrap">{item.text}</p>
                 </li>)}</ul>
             </details>}
             {!!managed.length && <label className="block text-sm">Elegí un procedimiento<select className={input} value={doc?.id || ''} onChange={event => setManagedId(event.target.value)}>

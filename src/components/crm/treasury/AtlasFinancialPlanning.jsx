@@ -1,9 +1,12 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { AlertTriangle, CalendarDays, Truck } from 'lucide-react';
-import { atlasFinancialCalendar, simulatePurchaseLot } from '../../../services/atlasFinancialPlanning';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, CalendarDays } from 'lucide-react';
+import { atlasFinancialCalendar } from '../../../services/atlasFinancialPlanning';
 import { dateAt } from '../../../services/financialPilotLiquidity';
+import TreasuryPurchaseLot from './AtlasPurchaseLot';
+
+export { default as TreasuryPurchaseLot } from './AtlasPurchaseLot';
 
 const card = 'rounded-xl border border-crm-border bg-crm-surface p-4';
 const field = 'w-full min-w-0 rounded-lg border border-crm-border bg-crm-bg px-2.5 py-2 text-sm text-crm-fg';
@@ -18,8 +21,7 @@ const statusLabels = { previsto: 'Previsto', pendiente: 'Pendiente', confirmado:
     cobrado: 'Cobrado', pagado: 'Pagado', vencido: 'Vencido', reprogramado: 'Reprogramado',
     anulado: 'Anulado', requiere_conciliacion: 'Requiere conciliación' };
 const scenarioLabels = { confirmed: 'Confirmado', base: 'Base', stress: 'Estrés' };
-const saleLabels = { conservative: 'Conservadora', base: 'Base', favorable: 'Favorable' };
-const flags = { fictitious: 'Datos ficticios', verified: 'Fuente conciliada' };
+const flags = { real: 'Datos de Tesorería', verified: 'Fuente conciliada' };
 
 function Header({ title, icon: Icon, source }) {
     return <div className="flex flex-wrap items-center justify-between gap-2">
@@ -36,102 +38,6 @@ function Numbers({ entries }) {
     </dl>;
 }
 
-const status = result => result.floorDeficit == null ? 'Liquidez sin confirmar' : result.floorDeficit > 0 ? 'Por debajo del piso' : 'Respeta el piso';
-
-export function TreasuryPurchaseLot({ source }) {
-    const [excluded, setExcluded] = useState([]);
-    const [discount, setDiscount] = useState('0');
-    const [ownShare, setOwnShare] = useState('100');
-    const [costs, setCosts] = useState(() => source.sharedCosts.map(cost => ({ ...cost, raw: String(cost.amount / 100) })));
-    const [quoteCase, setQuoteCase] = useState('base');
-    const [comparison, setComparison] = useState('full');
-    const [includeObligations, setIncludeObligations] = useState(false);
-    const result = useMemo(() => {
-        try {
-            const ids = source.vehicles.map(unit => unit.id);
-            const subset = ids.filter(id => !excluded.includes(id));
-            const terms = { ARS: { discount: amountInput(discount), sharedCosts: costs.map(({ method, raw }) => ({ method, amount: amountInput(raw) })) } };
-            return { items: simulatePurchaseLot({
-                vehicles: source.vehicles.map(unit => ({ ...unit, ownBasisPoints: Math.round(Number(ownShare) * 100) })),
-                combinations: [{ id: 'full', unitIds: ids, terms },
-                    ...(subset.length && subset.length < ids.length ? [{ id: 'partial', unitIds: subset, terms }] : [])],
-                balances: source.balances, start: source.start, obligations: includeObligations ? source.events : []
-            }) };
-        } catch (error) { return { error: error.message }; }
-    }, [source, excluded, discount, ownShare, costs, includeObligations]);
-    const active = result.items?.find(item => item.id === comparison) || result.items?.[0];
-    const summaries = Object.entries(active?.currencies || {});
-    const toggle = id => setExcluded(values => values.includes(id) ? values.filter(item => item !== id) : [...values, id]);
-    return <section aria-label="Compra por lote" className="space-y-4 text-crm-fg">
-        <Header title="Compra por Lote" icon={Truck} source={source.source} />
-        <p className="text-sm text-crm-fg-muted">{source.provider} · {source.location} · Propuesta del {date(source.start)}. Simulación con pago inicial al contado.</p>
-        <div className="grid gap-3 xl:grid-cols-[1.2fr_1fr]">
-            <fieldset className={card}>
-                <legend className="px-1 text-sm font-semibold">Unidades de la compra parcial</legend>
-                <div className="space-y-2">{source.vehicles.map(unit => <label key={unit.id} className="flex items-start gap-2 rounded-lg border border-crm-border p-2 text-sm">
-                    <input type="checkbox" className="mt-1" checked={!excluded.includes(unit.id)} onChange={() => toggle(unit.id)} />
-                    <span><strong>{unit.name}</strong>{' '}· {money(unit.negotiated, unit.currency)} · {unit.rotation ?? '—'} días de rotación estimada</span>
-                </label>)}</div>
-                {!excluded.length && <p className="mt-2 text-xs text-crm-fg-muted">Desmarcá una unidad para comparar una compra parcial con el lote completo.</p>}
-                {excluded.length === source.vehicles.length && <p className="mt-2 text-xs text-amber-300">Marcá al menos una unidad para la compra parcial.</p>}
-            </fieldset>
-            <div className={card + ' grid gap-2 sm:grid-cols-2'}>
-                <label className="text-xs">Descuento global (ARS)<input type="number" min="0" step="0.01" className={field} value={discount} onChange={e => setDiscount(e.target.value)} /></label>
-                <label className="text-xs">Participación propia (%)<input type="number" min="0" max="100" step="0.01" className={field} value={ownShare} onChange={e => setOwnShare(e.target.value)} /></label>
-                {costs.map((cost, index) => <div key={cost.label} className="space-y-1">
-                    <label className="block text-xs">{cost.label} (ARS)<input type="number" min="0" step="0.01" className={field} value={cost.raw} onChange={e => {
-                        const raw = e.target.value; setCosts(items => items.map((item, i) => i === index ? { ...item, raw } : item));
-                    }} /></label>
-                    <label className="block text-xs">Reparto de {cost.label.toLowerCase()}<select className={field} value={cost.method} onChange={e => {
-                        const method = e.target.value; setCosts(items => items.map((item, i) => i === index ? { ...item, method } : item));
-                    }}><option value="equal">Por unidad</option><option value="value">Proporcional a adquisición</option></select></label>
-                </div>)}
-                <label className="sm:col-span-2 text-sm"><input type="checkbox" checked={includeObligations} onChange={e => setIncludeObligations(e.target.checked)} /> Incluir compromisos del calendario ficticio</label>
-            </div>
-        </div>
-        {result.error && <p role="alert" className="text-sm text-rose-300">{result.error}</p>}
-        {!!result.items?.length && <>
-            <div className="grid gap-2 sm:grid-cols-2">
-                <label className="text-xs">Combinación<select className={field} value={active.id} onChange={e => setComparison(e.target.value)}>
-                    {result.items.map(item => <option key={item.id} value={item.id}>{item.id === 'full' ? 'Lote completo' : 'Compra parcial'}</option>)}
-                </select></label>
-                <label className="text-xs">Venta estimada<select className={field} value={quoteCase} onChange={e => setQuoteCase(e.target.value)}>
-                    {Object.entries(saleLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                </select></label>
-            </div>
-            {summaries.map(([currency, item]) => <div key={currency} className="space-y-3">
-                <Numbers entries={[
-                    ['Adquisición', money(item.acquisition, currency)], ['Gastos directos y compartidos', money(item.additionalCosts, currency)],
-                    ['Inversión puesta en Comodoro', money(item.landed, currency)], ['Venta estimada', money(item.results[quoteCase]?.sales, currency)],
-                    ['Resultado potencial', money(item.results[quoteCase]?.profit, currency)], ['Capital propio', money(item.own, currency)], ['Capital de socios', money(item.partner, currency)],
-                    ['Caja inicial', money(item.openingLiquidity, currency)], ['Caja tras el pago inicial', money(item.remainingLiquidity, currency)],
-                    ['Piso de liquidez', money(item.minimumFloor, currency)], ['Obligaciones previstas', money(item.obligations, currency)],
-                    ['Capacidad sobre el piso', money(item.remainingCapacity, currency)]
-                ]} />
-                <p role="status" className={'flex items-center gap-2 text-sm font-semibold ' + (item.floorDeficit > 0 ? 'text-amber-300' : 'text-crm-fg')}>
-                    {item.floorDeficit > 0 && <AlertTriangle size={16} />}{status(item)}
-                    {item.floorDeficit > 0 && ' por ' + money(item.floorDeficit, currency)}
-                </p>
-                <p className="text-sm text-crm-fg-muted">Margen sobre costo {percent(item.results[quoteCase]?.marginOnCost)} · sobre venta {percent(item.results[quoteCase]?.marginOnSales)}</p>
-                <details className={card}><summary className="cursor-pointer text-sm font-semibold">Costo y participación por unidad</summary>
-                    <ul className="mt-2 space-y-1 text-sm">{item.position.map(unit => <li key={unit.id}>{source.vehicles.find(v => v.id === unit.id)?.name} · costo {money(unit.landed, currency)} · capital propio {money(unit.own, currency)} · socios {money(unit.partner, currency)}</li>)}</ul>
-                </details>
-            </div>)}
-            {result.items.length > 1 && <div className={card + ' overflow-x-auto'}>
-                <table className="w-full whitespace-nowrap text-left text-sm">
-                    <caption className="mb-2 text-left font-semibold">Comparación de combinaciones</caption>
-                    <thead><tr>{['Combinación', 'Moneda', 'Inversión', 'Resultado potencial', 'Déficit', 'Mayor plazo'].map(label => <th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead>
-                    <tbody>{result.items.flatMap(item => Object.entries(item.currencies).map(([currency, row]) => <tr key={item.id + currency} className="border-t border-crm-border">
-                        <td className="p-2">{item.id === 'full' ? 'Lote completo' : 'Compra parcial'}</td><td className="p-2">{currency}</td>
-                        <td className="p-2">{money(row.landed, currency)}</td><td className="p-2">{money(row.results[quoteCase]?.profit, currency)}</td>
-                        <td className="p-2">{money(row.floorDeficit, currency)}</td><td className="p-2">{row.slowestRotation == null ? '—' : row.slowestRotation + ' días'}</td>
-                    </tr>))}</tbody>
-                </table>
-            </div>}
-        </>}
-    </section>;
-}
-
 function periodKey(value, view) {
     if (view === 'month') return value.slice(0, 7);
     if (view !== 'week') return value;
@@ -139,15 +45,17 @@ function periodKey(value, view) {
     return dateAt(value, -((day + 6) % 7));
 }
 
-export function TreasuryFinancialCalendar({ source }) {
-    const [currency, setCurrency] = useState('ARS');
-    const [scenario, setScenario] = useState('base');
-    const [horizon, setHorizon] = useState(30);
-    const [view, setView] = useState('upcoming');
+export function TreasuryFinancialCalendar({ source, savedScenario, onSave, saving }) {
+    const [currency, setCurrency] = useState(savedScenario?.payload?.currency || 'ARS');
+    const [scenario, setScenario] = useState(savedScenario?.payload?.scenario || 'base');
+    const [horizon, setHorizon] = useState(savedScenario?.payload?.horizon || 30);
+    const [view, setView] = useState(savedScenario?.payload?.view || 'upcoming');
     const [category, setCategory] = useState('');
     const [eventStatus, setEventStatus] = useState('');
-    const [delay, setDelay] = useState('7');
-    const [extra, setExtra] = useState('0');
+    const [delay, setDelay] = useState(String(savedScenario?.payload?.incomeDelay ?? 7));
+    const [extra, setExtra] = useState(String((savedScenario?.payload?.extraAmount ?? 0) / 100));
+    const [name, setName] = useState(savedScenario?.name || '');
+    const [saveError, setSaveError] = useState('');
     const [selected, setSelected] = useState(null);
     const result = useMemo(() => {
         try {
@@ -166,7 +74,7 @@ export function TreasuryFinancialCalendar({ source }) {
     const rows = (result.events || []).filter(event => event.currency === currency).map(event => ({
         ...event,
         projectedDate: projectedDates.get(event.id) || event.date,
-        label: eventSources.get(event.id)?.label || 'Egreso adicional de estrés',
+        label: eventSources.get(event.id)?.label || (event.id === 'stress:extra' ? 'Egreso adicional de estrés' : 'Movimiento previsto'),
         category: eventSources.get(event.id)?.category || 'Escenario'
     }));
     const end = dateAt(source.start, horizon);
@@ -184,10 +92,10 @@ export function TreasuryFinancialCalendar({ source }) {
     const finalBalance = series.at(-1)?.free;
     return <section aria-label="Calendario financiero" className="space-y-4 text-crm-fg">
         <Header title="Calendario Financiero" icon={CalendarDays} source={source.source} />
-        <p className="text-sm text-crm-fg-muted">Corte al {date(source.start)}. Los cobros parciales ya registrados se descuentan de los vencimientos futuros.</p>
+        <p className="text-sm text-crm-fg-muted">Corte al {date(source.start)}. Incluye compromisos y cobros de la operación. Los pagos parciales con evidencia se descuentan de los vencimientos futuros.</p>
         <div className={card + ' grid gap-2 sm:grid-cols-2 lg:grid-cols-3'}>
-            <label className="text-xs">Moneda<select className={field} value={currency} onChange={e => setCurrency(e.target.value)}><option>ARS</option><option>USD</option></select></label>
-            <label className="text-xs">Escenario<select className={field} value={scenario} onChange={e => setScenario(e.target.value)}>
+            <label className="text-xs">Moneda<select aria-label="Moneda" className={field} value={currency} onChange={e => setCurrency(e.target.value)}><option>ARS</option><option>USD</option></select></label>
+            <label className="text-xs">Escenario<select aria-label="Escenario" className={field} value={scenario} onChange={e => setScenario(e.target.value)}>
                 {Object.entries(scenarioLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select></label>
             <label className="text-xs">Horizonte<select className={field} value={horizon} onChange={e => setHorizon(Number(e.target.value))}>
@@ -256,5 +164,114 @@ export function TreasuryFinancialCalendar({ source }) {
                 </table>
             </details>}
         </>}
+        <div className={card + ' space-y-2'}>
+            <label className="block text-xs">Nombre del escenario de calendario<input className={field} maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label>
+            <button type="button" className="rounded-lg border border-crm-border px-3 py-2 text-sm font-semibold text-crm-fg disabled:opacity-50" disabled={saving || Boolean(result.error)} onClick={async () => {
+                setSaveError('');
+                if (!name.trim()) return setSaveError('Ingresá un nombre para guardar el escenario.');
+                try { await onSave({ name: name.trim(), kind: 'calendar', payload: { currency, scenario, horizon, view, incomeDelay: Number(delay), extraAmount: amountInput(extra) } }); }
+                catch (error) { setSaveError(error.message); }
+            }}>{saving ? 'Guardando…' : 'Guardar escenario de calendario'}</button>
+            {saveError && <p role="alert" className="text-sm text-rose-300">{saveError}</p>}
+        </div>
     </section>;
+}
+
+const atlasEndpoint = '/api/admin/tesoreria-estrategica/atlas';
+
+export default function TreasuryAtlasPlanning({ token, treasuryToken, view }) {
+    const [source, setSource] = useState(null);
+    const [scenarios, setScenarios] = useState([]);
+    const [selectedId, setSelectedId] = useState('');
+    const [loaded, setLoaded] = useState(null);
+    const [draftKey, setDraftKey] = useState(0);
+    const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [loadingScenario, setLoadingScenario] = useState(false);
+    const [error, setError] = useState('');
+    const [message, setMessage] = useState('');
+    const authorizationVersion = useRef(0);
+    const clearFinancialState = useCallback(() => {
+        setSource(null); setScenarios([]); setLoaded(null); setSelectedId(''); setMessage('');
+        setDraftKey(value => value + 1);
+    }, []);
+    const request = useCallback(async (path, body) => {
+        const version = authorizationVersion.current;
+        const response = await fetch(atlasEndpoint + path, { cache: 'no-store', method: body ? 'POST' : 'GET',
+            headers: { Authorization: 'Bearer ' + token, 'X-Treasury-Token': treasuryToken, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+            ...(body ? { body: JSON.stringify(body) } : {}) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            const rejected = response.status === 401 || response.status === 403;
+            const message = rejected ? 'El acceso a Tesorería venció o fue restringido. Revalidá el PIN con una cuenta autorizada para continuar.'
+                : data.message || 'No se pudo consultar la planificación de Tesorería.';
+            if (rejected) { authorizationVersion.current++; clearFinancialState(); setError(message); }
+            throw Object.assign(new Error(message), { status: response.status });
+        }
+        if (version !== authorizationVersion.current) throw Object.assign(new Error('El acceso a Tesorería cambió. Revalidá el PIN con una cuenta autorizada para continuar.'), { status: 401 });
+        return data;
+    }, [token, treasuryToken, clearFinancialState]);
+    const reload = useCallback(async () => {
+        setLoading(true); setError(''); setMessage('');
+        try {
+            const [snapshot, history] = await Promise.all([request('/snapshot'), request('/scenarios')]);
+            if (snapshot.source !== 'real' || !snapshot.start || !Array.isArray(snapshot.events) || !snapshot.balances) throw new Error('La fuente financiera no está disponible. Volvé a intentar.');
+            setSource(snapshot); setScenarios(history.scenarios || []);
+        } catch (error) {
+            clearFinancialState();
+            setError([401, 403].includes(error.status) ? error.message : 'No se pudo actualizar el corte. La consulta anterior quedó invalidada. Volvé a intentar. ' + error.message);
+        }
+        finally { setLoading(false); }
+    }, [request, clearFinancialState]);
+    useEffect(() => { reload(); }, [reload]);
+    const kind = view === 'purchase_lot' ? 'purchase_lot' : 'calendar';
+    const saved = scenarios.filter(item => item.kind === kind);
+    const save = async body => {
+        if (loading || !source) throw new Error('Actualizá el corte de Tesorería antes de guardar el escenario.');
+        setSaving(true); setMessage('');
+        try {
+            const result = await request('/scenarios', body);
+            if (!result.scenario?.id) throw new Error('No se pudo confirmar el guardado del escenario.');
+            setScenarios(items => [result.scenario, ...items.filter(item => item.id !== result.scenario.id)]);
+            setMessage('Escenario guardado.');
+        } finally { setSaving(false); }
+    };
+    const recover = async () => {
+        if (!selectedId) return;
+        setLoadingScenario(true); setError(''); setMessage('');
+        try {
+            const [result, snapshot] = await Promise.all([request('/scenarios/' + encodeURIComponent(selectedId)), request('/snapshot')]);
+            if (!result.scenario || result.scenario.kind !== kind) throw new Error('El escenario seleccionado no corresponde a esta sección.');
+            if (snapshot.source !== 'real' || !snapshot.start || !Array.isArray(snapshot.events) || !snapshot.balances) throw new Error('No se pudo confirmar el corte de Tesorería. Volvé a intentar.');
+            setSource(snapshot);
+            setLoaded(result.scenario); setDraftKey(value => value + 1);
+            setMessage('Escenario recuperado con datos actuales de Tesorería. Revisá las fechas estimadas de la propuesta.');
+        } catch (error) {
+            clearFinancialState();
+            setError([401, 403].includes(error.status) ? error.message : 'No se pudo recuperar un corte actualizado. La consulta anterior quedó invalidada. Volvé a intentar. ' + error.message);
+        }
+        finally { setLoadingScenario(false); }
+    };
+    if (loading && !source) return <p role="status" className={card + ' text-sm text-crm-fg-muted'}>Consultando saldos, compromisos y stock…</p>;
+    return <div className="space-y-4">
+        {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+        {loading && <p role="status" className="text-sm text-crm-fg-muted">Actualizando el corte de Tesorería…</p>}
+        <div className={card + ' flex flex-wrap items-end gap-2'}>
+            <label className="min-w-0 flex-1 text-xs text-crm-fg">Escenario guardado<select aria-label="Escenario guardado" className={field} value={selectedId} onChange={event => setSelectedId(event.target.value)}>
+                <option value="">Elegir escenario</option>{saved.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select></label>
+            <button type="button" disabled={!selectedId || loadingScenario || loading} className="rounded-lg border border-crm-border px-3 py-2 text-sm font-semibold text-crm-fg disabled:opacity-50" onClick={recover}>{loadingScenario ? 'Recuperando…' : 'Recuperar escenario'}</button>
+            <button type="button" className="rounded-lg border border-crm-border px-3 py-2 text-sm font-semibold text-crm-fg" onClick={() => { setLoaded(null); setSelectedId(''); setDraftKey(value => value + 1); setMessage(''); }}>Nuevo escenario</button>
+            <button type="button" disabled={loading} className="rounded-lg border border-crm-border px-3 py-2 text-sm font-semibold text-crm-fg disabled:opacity-50" onClick={reload}>Actualizar datos reales</button>
+            {!saved.length && <p className="w-full text-xs text-crm-fg-muted">Todavía no hay escenarios guardados para esta sección.</p>}
+        </div>
+        {message && <p role="status" className="text-sm text-emerald-300">{message}</p>}
+        {source && <>
+            {!!source.warnings?.length && <details className={card + ' text-sm text-amber-300'} open><summary className="cursor-pointer font-semibold">Datos que requieren revisión</summary>
+                <ul className="mt-2 list-disc space-y-1 pl-5">{source.warnings.map((item, index) => <li key={item.code + ':' + index}>{item.message}</li>)}</ul>
+            </details>}
+            {kind === 'purchase_lot' ? <TreasuryPurchaseLot key={'lot:' + draftKey} source={source} scenario={loaded?.kind === kind ? loaded : null} onSave={save} saving={saving || loading || loadingScenario} />
+                : <TreasuryFinancialCalendar key={'calendar:' + draftKey} source={source} savedScenario={loaded?.kind === kind ? loaded : null} onSave={save} saving={saving || loading || loadingScenario} />}
+        </>}
+    </div>;
 }

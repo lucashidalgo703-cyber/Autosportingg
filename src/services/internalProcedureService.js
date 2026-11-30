@@ -1,12 +1,15 @@
 import { InternalProcedure, ProcedureReading } from '../models/InternalProcedure.js';
 import AdminUser from '../models/AdminUser.js';
+import { createHash } from 'node:crypto';
+import { initialProcedureContent } from '../lib/academy/procedureDraftContent.js';
 import { categories, procedureCatalog, procedureKey, procedureRoles, procedureRolesFor, procedureSections,
-    contexts, rankProcedures } from '../lib/academy/internalProcedures.js';
+    contexts, contextGroups, rankProcedures } from '../lib/academy/internalProcedures.js';
 
 const owner = user => user?.role === 'owner';
 const actor = user => String(user?.id || user?.userId || user?._id || '');
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
-const validId = value => typeof value === 'string' && /^(sales|registry|admin|content)-[1-9]\d?$/.test(value);
+const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const validId = value => typeof value === 'string' && /^(sales|registry|admin|content)-(?:[1-9]\d?|custom-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(value);
 const text = (value, max) => typeof value === 'string' ? value.trim().slice(0, max + 1) : '';
 const validateText = (value, max) => value.length > 0 && value.length <= max;
 const technical = group => group === 'registry' || group === 'admin';
@@ -18,6 +21,7 @@ const publicVersion = version => {
         content: { ...content, quiz: quiz ? { question: quiz.question, options: quiz.options } : null } };
 };
 const readingKey = (id, version, employee) => [id, version, employee].join(':');
+const assignedAtFor = (version, employee) => version.assignments?.find(item => item.employeeId === String(employee))?.assignedAt || version.assignedAt;
 
 function cleanContent(body, group) {
     const input = body?.content;
@@ -44,21 +48,53 @@ function cleanContent(body, group) {
     return clean;
 }
 
-export async function seedProcedureDrafts(user, now = new Date()) {
+export async function seedProcedureDrafts(user, options = {}, now = new Date()) {
     if (!owner(user)) fail(403, 'Acción reservada al propietario.');
-    let inserted = 0;
+    let inserted = 0, completed = 0;
     for (const [group, list] of Object.entries(procedureCatalog)) {
         for (const [index, title] of list.entries()) {
             const id = procedureKey(group, index);
             const result = await InternalProcedure.updateOne({ _id: id }, { $setOnInsert: {
-                group, revision: 0, versions: [{ number: 1, state: 'draft', content: {
-                    title, roles: procedureRoles[group], objective: '', responsible: ''
-                }, changedAt: now, changedBy: actor(user), changeNote: 'Plantilla inicial para redactar' }]
+                group, revision: 0, versions: [{ number: 1, state: 'draft', content: initialProcedureContent(group, index),
+                    changedAt: now, changedBy: actor(user), changeNote: 'Borrador operativo para revisión del área y del propietario' }]
             } }, { upsert: true, timestamps: false });
             inserted += result.upsertedCount;
+            // Opt-in upgrade of untouched legacy empty templates only. Never replace edited content.
+            if (options?.fillEmpty === true && !result.upsertedCount) {
+                const upgrade = await InternalProcedure.updateOne({ _id: id, revision: 0,
+                    'versions.1': { $exists: false }, 'versions.0.state': 'draft',
+                    'versions.0.content': { title, roles: procedureRoles[group], objective: '', responsible: '' },
+                    'versions.0.history.0': { $exists: false }
+                }, { $set: { 'versions.0.content': initialProcedureContent(group, index),
+                    'versions.0.changedAt': now, 'versions.0.changedBy': actor(user),
+                    'versions.0.changeNote': 'Plantilla vacía completada como borrador operativo para revisión' }, $inc: { revision: 1 } });
+                completed += upgrade.modifiedCount;
+            }
         }
     }
-    return { inserted };
+    return { inserted, completed };
+}
+
+export async function createProcedure(body, user, now = new Date()) {
+    if (!owner(user)) fail(403, 'Acción reservada al propietario.');
+    if (!body || typeof body.group !== 'string' || !Object.hasOwn(categories, body.group) ||
+        typeof body.requestId !== 'string' || !requestIdPattern.test(body.requestId)) fail(400, 'Categoría o solicitud inválida.');
+    const content = cleanContent(body, body.group);
+    const note = text(body.note, 800);
+    if (!validateText(note, 800)) fail(400, 'Ingresá el motivo del alta.');
+    const id = body.group + '-custom-' + body.requestId;
+    const creationDigest = createHash('sha256').update(JSON.stringify({ group: body.group, content, note, by: actor(user) })).digest('hex');
+    try {
+        await InternalProcedure.create({ _id: id, group: body.group, revision: 0, creationDigest,
+            versions: [{ number: 1, state: 'draft', content, changedAt: now, changedBy: actor(user), changeNote: note,
+                history: [{ action: 'create', by: actor(user), date: now, note }] }] });
+        return { id, revision: 0, created: true };
+    } catch (error) {
+        if (error.code !== 11000) throw error;
+        const existing = await InternalProcedure.findById(id).select('+creationDigest').lean();
+        if (existing?.creationDigest !== creationDigest) fail(409, 'La solicitud ya se usó con otro contenido. Actualizá la lista.');
+        return { id, revision: existing.revision, created: false };
+    }
 }
 
 export async function getProcedureCenter(user, query = {}) {
@@ -69,10 +105,11 @@ export async function getProcedureCenter(user, query = {}) {
     const readMap = new Map(readings.map(row => [row._id, row]));
     const current = docs.flatMap(doc => {
         const version = doc.versions.find(item => item.state === 'current');
-        if (!version || !canRead(user, version) || (context && !context.includes(doc._id))) return [];
+        const relatedCustom = context && doc._id.startsWith(doc.group + '-custom-') && contextGroups[query.context]?.includes(doc.group);
+        if (!version || !canRead(user, version) || (context && !context.includes(doc._id) && !relatedCustom)) return [];
         const ownReading = readMap.get(readingKey(doc._id, version.number, actor(user)));
         return [{ id: doc._id, group: doc.group, ...publicVersion(version),
-            assignedAt: version.assignedEmployees?.includes(actor(user)) ? version.assignedAt : null, reading: ownReading ? {
+            assignedAt: version.assignedEmployees?.includes(actor(user)) ? assignedAtFor(version, actor(user)) : null, reading: ownReading ? {
             readAt: ownReading.readAt, understoodAt: ownReading.understoodAt, evaluatedAt: ownReading.evaluatedAt
         } : null }];
     });
@@ -90,6 +127,7 @@ export async function getProcedureCenter(user, query = {}) {
     const employees = await AdminUser.find({ active: { $ne: false }, role: { $ne: 'owner' } }).select('name role permissions').lean();
     const summary = { pendingApproval: 0, active: 0, assigned: 0, unread: 0, understood: 0, evaluated: 0, difficulties: 0 };
     const progress = [];
+    const difficulties = [];
     const pendingByEmployee = new Map();
     for (const doc of managed) {
         summary.pendingApproval += doc.versions.filter(item => item.state === 'pending').length;
@@ -104,7 +142,7 @@ export async function getProcedureCenter(user, query = {}) {
                 unread++;
                 const id = String(employee._id);
                 if (!pendingByEmployee.has(id)) pendingByEmployee.set(id, { id, name: employee.name, procedures: [] });
-                pendingByEmployee.get(id).procedures.push({ title: version.content.title, version: version.number, assignedAt: version.assignedAt });
+                pendingByEmployee.get(id).procedures.push({ title: version.content.title, version: version.number, assignedAt: assignedAtFor(version, id) });
             }
             if (reading?.understoodAt) understood++;
             if (reading?.evaluatedAt) evaluated++;
@@ -120,7 +158,20 @@ export async function getProcedureCenter(user, query = {}) {
         progress.push({ id: doc.id, title: version.content.title, version: version.number, assignedAt: version.assignedAt,
             versionPublishedAt: version.publishedAt, eligible: selected.length, unread, understood, evaluated, difficultyCount });
     }
-    return { ...response, managed, summary, progress, pendingEmployees: [...pendingByEmployee.values()] };
+    // Include archived-version reports as well, and expose their text only to the owner.
+    const employeeNames = new Map(employees.map(employee => [String(employee._id), employee.name]));
+    for (const reading of readings) {
+        if (!reading.difficulties?.length) continue;
+        const doc = managed.find(item => item.id === reading.procedureId);
+        const version = doc?.versions.find(item => item.number === reading.version);
+        if (!version) continue;
+        for (const difficulty of reading.difficulties) difficulties.push({ procedureId: doc.id,
+            title: version.content.title, version: version.number, current: version.state === 'current',
+            employeeId: reading.employeeId, employeeName: employeeNames.get(reading.employeeId) || 'Personal sin acceso activo',
+            text: difficulty.text, recordedAt: difficulty.recordedAt });
+    }
+    difficulties.sort((a, b) => new Date(b.recordedAt) - new Date(a.recordedAt));
+    return { ...response, managed, summary, progress, difficulties, pendingEmployees: [...pendingByEmployee.values()] };
 }
 
 export async function changeProcedure(id, body, user, now = new Date()) {
@@ -169,9 +220,25 @@ export async function changeProcedure(id, body, user, now = new Date()) {
                         .select('role permissions').lean() : [];
                     Object.assign(version, changed, { state: 'current', publishedBy: actor(user), publishedAt: now,
                         assignedAt: body.assign === true ? now : null,
-                        assignedEmployees: employees.filter(employee => canRead(employee, version)).map(employee => String(employee._id)) });
+                        assignedEmployees: employees.filter(employee => canRead(employee, version)).map(employee => String(employee._id)),
+                        assignments: employees.filter(employee => canRead(employee, version)).map(employee => ({ employeeId: String(employee._id),
+                            assignedAt: now, assignedBy: actor(user) })) });
                 }
                 break;
+            case 'assign': {
+                const active = versions.find(item => item.state === 'current' && item.number === body.version);
+                if (!active) fail(409, 'Seleccioná la versión vigente para asignar lectura.');
+                const employees = await AdminUser.find({ active: { $ne: false }, role: { $ne: 'owner' } }).select('role permissions').lean();
+                const assigned = new Set(active.assignedEmployees || []);
+                const added = employees.filter(employee => canRead(employee, active) && !assigned.has(String(employee._id)));
+                if (!added.length) return { id, revision: doc.revision, assigned: 0 };
+                active.assignedEmployees = [...assigned, ...added.map(employee => String(employee._id))];
+                active.assignments = [...(active.assignments || []), ...added.map(employee => ({ employeeId: String(employee._id),
+                    assignedAt: now, assignedBy: actor(user) }))];
+                active.assignedAt ||= now;
+                historyTarget = active;
+                break;
+            }
             case 'revise':
                 if (!['current', 'archived'].includes(version.state)) fail(409, 'Ya existe una versión en preparación.');
                 historyTarget = { ...changed, number: version.number + 1, state: 'draft', content: version.content };

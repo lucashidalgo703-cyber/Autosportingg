@@ -87,13 +87,46 @@ try {
     await operator.getByRole('button', { name: 'Responder evaluación' }).click();
     await operator.getByRole('button', { name: 'Confirmar comprensión' }).click();
     await operator.getByText(/Comprensión confirmada/).waitFor();
+    await operator.locator('summary').filter({ hasText: 'Registrar una dificultad' }).click();
+    const difficulty = 'Revisar quién coordina el paso ficticio de entrega.';
+    await operator.getByLabel('¿Qué paso requiere aclaración?').fill(difficulty);
+    await operator.getByRole('button', { name: 'Guardar dificultad', exact: true }).click();
+    await operator.getByRole('status').filter({ hasText: 'Registro guardado.' }).waitFor();
     assert.equal(await operator.getByRole('button', { name: 'Administrar' }).count(), 0);
+    assert.equal(await operator.getByText('Detalle de dificultades registradas', { exact: true }).count(), 0);
     await capture(operator, '02-lectura-y-evaluacion.png');
+
+    await owner.reload({ waitUntil: 'domcontentloaded' });
+    await owner.getByRole('button', { name: 'Administrar', exact: true }).click();
+    await owner.getByText('Detalle de dificultades registradas', { exact: true }).click();
+    await owner.getByText(difficulty, { exact: true }).waitFor();
+    const newSellerId = String(new mongoose.Types.ObjectId());
+    const newSeller = makeToken('ventas', newSellerId);
+    await call('GET', api, null, newSeller);
+    await owner.getByLabel('Elegí un procedimiento').selectOption('sales-9');
+    await owner.getByLabel('Motivo de la transición').fill('Asignar la versión al nuevo integrante ficticio');
+    await owner.getByRole('button', { name: 'Asignar lectura a personal nuevo · V1', exact: true }).click();
+    await owner.getByRole('status').filter({ hasText: 'Registro guardado.' }).waitFor();
+    assert.ok((await call('GET', api, null, newSeller)).json.rows.find(row => row.id === 'sales-9').assignedAt);
+
+    await owner.locator('summary').filter({ hasText: 'Crear un procedimiento nuevo' }).click();
+    const creator = owner.locator('details').filter({ has: owner.locator('summary').filter({ hasText: 'Crear un procedimiento nuevo' }) }).first();
+    await creator.getByLabel('Nombre', { exact: true }).fill('Paso de coordinación ficticio');
+    await creator.getByLabel('Responsable', { exact: true }).fill('Responsable de prueba');
+    await creator.getByLabel('Objetivo', { exact: true }).fill('Registrar un procedimiento fuera del catálogo sin publicarlo.');
+    for (const label of Object.values(procedureSections)) await creator.getByLabel(label, { exact: true }).fill('Paso de revisión con datos ficticios.');
+    await creator.getByLabel('Motivo del alta', { exact: true }).fill('Revisión local de un borrador nuevo');
+    await creator.getByRole('button', { name: 'Crear borrador', exact: true }).click();
+    await owner.getByRole('heading', { name: 'Paso de coordinación ficticio', exact: true }).waitFor();
+    assert.equal((await call('GET', api + '?q=' + encodeURIComponent('coordinación ficticio'), null, seller)).json.rows
+        .some(row => row.content.title === 'Paso de coordinación ficticio'), false);
+    await owner.setViewportSize({ width: 390, height: 920 });
+    await capture(owner, '03-nuevo-borrador-y-dificultades.png');
 
     await operator.goto(origin + '/admin/academy/practicar', { waitUntil: 'domcontentloaded' });
     await operator.getByRole('link', { name: 'Evaluaciones de procedimientos vigentes' }).click();
     await operator.locator('summary').filter({ hasText: content.title }).waitFor();
-    console.log('Academy: propietario, vendedor en móvil, búsqueda contextual, lectura y evaluación verificados. ' + output);
+    console.log('Academy: borrador personalizado, asignación a personal nuevo, dificultades privadas y lectura/evaluación en móvil verificados. ' + output);
 } catch (error) {
     console.error(error);
     console.error(logs);

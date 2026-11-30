@@ -549,10 +549,12 @@ export async function recoverPinWithPassword(password, newPin, confirmNewPin, us
 }
 
 // 6. Obtener Datos Completos de Tesorería Estratégica (Sin datos ficticios de la conversación)
-export async function getTreasuryDashboardData() {
-    await ensureDefaultBoxes();
-    await ensureDefaultCategoryRules();
-    const config = await getOrCreateTreasuryConfig();
+export async function getTreasuryDashboardData({ readOnly = false } = {}) {
+    if (!readOnly) {
+        await ensureDefaultBoxes();
+        await ensureDefaultCategoryRules();
+    }
+    const config = readOnly ? await TreasuryConfig.findOne().lean() || {} : await getOrCreateTreasuryConfig();
 
     const accounts = await Account.find({ isActive: { $ne: false } }).sort({ currency: 1, name: 1 }).lean();
     const boxes = await TreasuryBox.find({ isActive: true }).sort({ priority: 1, key: 1 }).lean();
