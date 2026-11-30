@@ -62,15 +62,22 @@ export async function deliberateCouncil(decision, options, analyze = openAiAnaly
     const input = { decision: decision.trim() };
     const duration = durationComparison(input.decision);
     const results = await Promise.allSettled(councilRoles.map(async role => {
+        const commercialGuidance = role.id === 'commercial'
+            ? ' Si el lote y el precio unitario se mantienen, una rotación más lenta prolonga la inmovilización del mismo desembolso inicial. Reservá monto inmovilizado para el importe en moneda y plazo para el tiempo en días. Atribuí un cambio de monto a un cambio concreto de cantidad, precio o gastos, jamás al mero cambio de plazo.'
+            : '';
         const { selection } = await analyze({ ...options, input, schema: expertSchema,
             systemPrompt: premise + ' Analizá la decisión independientemente como especialista en ' + role.name +
                 '. Concentrate en ' + role.focus + '. Si comparás plazos, indicá los dos valores y su efecto cualitativo. Omití porcentajes y múltiplos de duración en el texto, ya que los calcula el sistema. Distingí plazo de inmovilización de monto inmovilizado. Entregá analysis (hasta 500 caracteres), recommendation (hasta 300) y missing (hasta 220, usá «Ninguno» si corresponde).'
+                + commercialGuidance
         });
         if (!validText(selection?.analysis, 1000) || !validText(selection.recommendation, 600) ||
             !validText(selection.missing, 450)) throw invalidResponse();
         return { id: role.id, name: role.name, analysis: selection.analysis,
             recommendation: selection.recommendation, missing: selection.missing,
-            ...(role.id === 'risk' && duration ? { duration } : {}) };
+            ...(role.id === 'risk' && duration ? { duration } : {}),
+            ...(role.id === 'commercial' && duration ? {
+                duration: duration + ' Con el mismo lote y precio unitario, el desembolso inicial se mantiene.'
+            } : {}) };
     }));
     const failed = results.findIndex(result => result.status === 'rejected');
     if (failed >= 0) throw stageError(councilRoles[failed].name, results[failed].reason);

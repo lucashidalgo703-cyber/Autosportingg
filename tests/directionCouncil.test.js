@@ -29,10 +29,16 @@ test('los cuatro especialistas reciben la decisión por separado y el Consejo re
     assert.deepEqual(result.synthesis, { ...synthesis, agreements: [...synthesis.agreements, 'Se rechaza la compra de ocho unidades juntas'] });
 });
 
-test('Riesgos muestra el cálculo exacto para dos escenarios de inmovilización', async () => {
+test('Riesgos calcula la variación y Comercial distingue duración y desembolso', async () => {
+    let commercialPrompt;
     const result = await deliberateCouncil('Comparar la rotación de 55 días con 90 días.', {}, async request =>
-        ({ selection: request.input.reports ? selection : expert }));
+        {
+            if (request.systemPrompt.includes('especialista en Comercial')) commercialPrompt = request.systemPrompt;
+            return { selection: request.input.reports ? selection : expert };
+        });
     assert.equal(result.reports.find(report => report.id === 'risk').duration, '55 → 90 días: 63,64 % de variación en la duración.');
+    assert.match(result.reports.find(report => report.id === 'commercial').duration, /63,64 %.*el desembolso inicial se mantiene/);
+    assert.match(commercialPrompt, /una rotación más lenta prolonga la inmovilización del mismo desembolso inicial/);
     assert.equal(result.reports.find(report => report.id === 'finance').duration, undefined);
 });
 
