@@ -1,3 +1,4 @@
+import { buildDecisionPayments, localDate } from './purchaseDecision.js';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
@@ -549,10 +550,13 @@ export async function recoverPinWithPassword(password, newPin, confirmNewPin, us
 }
 
 // 6. Obtener Datos Completos de Tesorería Estratégica (Sin datos ficticios de la conversación)
-export async function getTreasuryDashboardData() {
-    await ensureDefaultBoxes();
-    await ensureDefaultCategoryRules();
-    const config = await getOrCreateTreasuryConfig();
+export async function getTreasuryDashboardData(options) {
+    const purchaseDecision = options?.purchaseDecision === true;
+    if (!purchaseDecision) {
+        await ensureDefaultBoxes();
+        await ensureDefaultCategoryRules();
+    }
+    const config = purchaseDecision ? (await TreasuryConfig.findOne() || new TreasuryConfig()) : await getOrCreateTreasuryConfig();
 
     const accounts = await Account.find({ isActive: { $ne: false } }).sort({ currency: 1, name: 1 }).lean();
     const boxes = await TreasuryBox.find({ isActive: true }).sort({ priority: 1, key: 1 }).lean();
@@ -1425,6 +1429,17 @@ export async function getTreasuryDashboardData() {
             monthlyOperationalBurnRateARS: conservativeBurnRateARS,
             monthlyOperationalBurnRateUSD: conservativeBurnRateUSD,
             paymentCalendar,
+            ...(purchaseDecision && {
+                decisionPayments: buildDecisionPayments({ pending: pendingTransactions, paid: existingCurrentMonthTransactions,
+                    rules: recurringRules, today: localDate(now) }),
+                decisionMissing: [
+                    ...(!pendingTransactions.length && !recurringRules.length ? ['Verificar o cargar gastos pendientes y reglas recurrentes.'] : []),
+                    ...(pendingTransactions.some(tx => !tx.date && !tx.dueDate) ? ['Hay gastos pendientes sin fecha de vencimiento registrada.'] : []),
+                    ...(pendingTransactions.some(tx => !tx.category || ['otra categoría', 'sin clasificar', 'otro'].includes(tx.category.toLowerCase())) ?
+                        ['Hay gastos pendientes sin categoría. Revisá su cruce con los gastos recurrentes.'] : []),
+                    ...(!isReconciliationConfirmed || hasPhysicalCashInconsistency ? ['Verificar la conciliación de Caja antes de usar el tope.'] : [])
+                ]
+            }),
             cashProjection
         },
         batchLogs,
