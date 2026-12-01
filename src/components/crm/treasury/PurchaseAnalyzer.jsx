@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import PurchaseDecision from './PurchaseDecision';
 import { currencies, markets, priceTypes, verificationStates, listingIdentity } from '../../../services/purchaseAnalyzer';
 
 const vehicleFields = [
@@ -108,7 +109,7 @@ function Report({ record, markUnavailable, busy }) {
 }
 
 export default function PurchaseAnalyzer({ token, treasuryToken }) {
-    const [step, setStep] = useState(0);
+    const [step, setStep] = useState(3);
     const [vehicle, setVehicle] = useState({});
     const [terms, setTerms] = useState({ currency: 'ARS', expensePayer: 'agency', tradeValue: 0, cashNow: 0, repairsCost: 0, commercialCost: 0, targetProfit: 0, share: 100, payments: [] });
     const [vehicleRecord, setVehicleRecord] = useState('');
@@ -166,10 +167,11 @@ export default function PurchaseAnalyzer({ token, treasuryToken }) {
             {history.length === 30 && <button className={buttonClass} disabled={busy} onClick={() => run(() => loadHistory(offset + 30))}>Siguiente</button>}
         </div>}
         <nav className="flex flex-wrap gap-2" aria-label="Pasos del analizador">
-            {['Cargar vehículo', 'Analizar mercado', 'Evaluar compra'].map((label, i) => <button key={label} className={buttonClass + (step === i ? ' bg-purple-600 !text-white' : '')}
+            {['Cargar vehículo', 'Analizar mercado', 'Informe de compra', 'Evaluar compra'].map((label, i) => <button key={label} className={buttonClass + (step === i ? ' bg-purple-600 !text-white' : '')}
                 aria-current={step === i ? 'step' : undefined} disabled={busy} onClick={() => setStep(i)}>{i + 1}. {label}</button>)}
         </nav>
         {error && <p role="alert" className="text-red-300">{error}</p>}
+        {step === 3 && <PurchaseDecision token={token} treasuryToken={treasuryToken} />}
         {step === 0 && <>
             <div className="flex flex-wrap items-end gap-2">
                 <Fields definitions={[[ 'id', 'ID de vehículo en el CRM' ]]} value={{ id: vehicleRecord }} update={(_, id) => setVehicleRecord(id)} />

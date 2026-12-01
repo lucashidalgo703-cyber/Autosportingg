@@ -6,7 +6,7 @@ import FinanceRecurringRule from '../models/FinanceRecurringRule.js';
 import { getTreasuryDashboardData } from './treasuryStrategicService.js';
 import { buildAtlasPlanningSnapshot } from './atlasFinancialPlanningSnapshot.js';
 
-export async function loadAtlasPlanningSnapshot({ now = new Date(), getDashboard = getTreasuryDashboardData } = {}) {
+export async function loadAtlasPlanningSnapshot({ now = new Date(), horizonDays = 90, getDashboard = getTreasuryDashboardData } = {}) {
     const [dashboard, installments, fixedExpenses, recurringRules, cars] = await Promise.all([
         getDashboard({ readOnly: true }),
         Installment.find({ status: { $ne: 'anulada' }, $or: [
@@ -29,5 +29,5 @@ export async function loadAtlasPlanningSnapshot({ now = new Date(), getDashboard
     ] }).select('type amount currency date dueDate accountId accountDebitApplied status category concept description notes installmentId installmentPaidAmountApplied vehicleId carId treasuryBoxKey')
         .limit(12001).lean();
     if (transactions.length > 12000) throw Object.assign(new Error('Hay demasiados movimientos para verificar todos los vínculos de la proyección.'), { status: 503 });
-    return buildAtlasPlanningSnapshot({ dashboard, installments, fixedExpenses, recurringRules, cars, transactions, now });
+    return buildAtlasPlanningSnapshot({ dashboard, installments, fixedExpenses, recurringRules, cars, transactions, now, horizonDays });
 }

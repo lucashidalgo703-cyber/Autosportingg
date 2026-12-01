@@ -1,3 +1,4 @@
+import { registerPurchaseDecision } from '../services/purchaseDecisionData.js';
 import mongoose from 'mongoose';
 import { evaluatePurchase } from '../services/purchaseAnalyzer.js';
 
@@ -30,6 +31,8 @@ export function registerPurchaseAnalyzer(app, { authenticate, unlockTreasury, is
         }
     };
     const validId = id => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id);
+
+    registerPurchaseDecision(app, { base, guard, protect, getDashboard, Car, Sale });
 
     app.get(base + '/vehicle/:id', ...guard, protect(async (req, res) => {
         if (!validId(req.params.id)) return res.status(400).json({ message: 'Identificador de vehículo inválido.' });

@@ -41,8 +41,8 @@ function periodsThrough(start, end) {
 
 /** Pure adapter. Account balances already contain every active recorded
  * movement. Only pending portions become future flows; no ledger is changed. */
-export function buildAtlasPlanningSnapshot({ dashboard, installments = [], transactions = [], fixedExpenses = [], recurringRules = [], cars = [], now = new Date() }) {
-    const start = atlasArgentinaDay(now), end = dateAt(start, 90);
+export function buildAtlasPlanningSnapshot({ dashboard, installments = [], transactions = [], fixedExpenses = [], recurringRules = [], cars = [], now = new Date(), horizonDays = 90 }) {
+    const start = atlasArgentinaDay(now), end = dateAt(start, horizonDays);
     const warnings = [], events = [], blocked = new Set();
     const warn = (code, message, sourceId, currency, blocking = false) => {
         warnings.push({ code, message, ...(sourceId ? { sourceId } : {}), ...(currency ? { currency } : {}), blocking });
