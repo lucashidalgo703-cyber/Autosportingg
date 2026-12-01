@@ -1,3 +1,4 @@
+import { isDepositCollection, isGestoriaCollection, salePrincipalBalance } from '../utils/collectionDestination.js';
 // Trazabilidad de vehículos recibidos en parte de pago (cadenas de permutas) y rentabilidad acumulada.
 // Reglas:
 //  - La recepción de una permuta NO es dinero ingresado a caja: se informa aparte como "valor de toma".
@@ -94,19 +95,27 @@ export async function validateTradeInLink({ carId, saleId }) {
 
 async function loadSaleFinancials(sale) {
     const [txs, installments] = await Promise.all([
-        Transaction.find({ saleId: sale._id, type: 'Ingreso', status: 'activo' }).select('amount currency').lean(),
+        Transaction.find({
+            $or: [{ saleId: sale._id }, ...(sale.reservationId ? [{ reservationId: sale.reservationId }] : [])],
+            type: { $in: ['Ingreso', 'Egreso'] }, status: { $in: ['activo', 'Completado'] }
+        }).select('amount currency type status paymentDestination reservationId saleId concept description source').lean(),
         Installment.find({ saleId: sale._id, status: { $ne: 'anulada' } }).select('amount paidAmount currency status').lean()
     ]);
     const cashCollected = {};
-    if (sale.depositAppliedAmount > 0 && sale.depositAppliedCurrency) {
-        addTo(cashCollected, sale.depositAppliedCurrency, sale.depositAppliedAmount);
+    for (const tx of txs) {
+        if (isGestoriaCollection(tx) || (!tx.saleId && !isDepositCollection(tx, sale))) continue;
+        if (tx.type === 'Ingreso') addTo(cashCollected, tx.currency, tx.amount);
+        else if (isDepositCollection(tx, sale)) addTo(cashCollected, tx.currency, -tx.amount);
     }
-    for (const t of txs) addTo(cashCollected, t.currency, t.amount);
     const receivable = {};
     for (const i of installments) {
         if (['pagada', 'pagada_manual'].includes(i.status)) continue;
         const pending = (Number(i.amount) || 0) - (Number(i.paidAmount) || 0);
         if (pending > 0) addTo(receivable, i.currency, pending);
+    }
+    if (!installments.length && CONCRETIZED_SALE_STATUSES.includes(sale.status) && !sale.isManualImport) {
+        const pending = salePrincipalBalance(sale, txs.filter(tx => tx.saleId || isDepositCollection(tx, sale)));
+        if (pending > 0) addTo(receivable, sale.saleCurrency, pending);
     }
     return { cashCollected, receivable };
 }

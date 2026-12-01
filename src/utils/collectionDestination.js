@@ -70,3 +70,14 @@ export function saleDepositSummary(sale, transactions = []) {
         missingExchangeRate
     };
 }
+
+export function salePrincipalBalance(sale, transactions) {
+    const deposit = saleDepositSummary(sale, transactions);
+    if (deposit.missingExchangeRate) return null;
+    const currency = sale.saleCurrency || 'ARS';
+    const collected = transactions.reduce((total, tx) => {
+        if (!['activo', 'Completado'].includes(tx.status) || tx.currency !== currency || isGestoriaCollection(tx)) return total;
+        return total + (tx.type === 'Ingreso' ? tx.amount : tx.type === 'Egreso' ? -tx.amount : 0);
+    }, 0) + deposit.remainingAppliedDeposit + deposit.foreignDepositCollections;
+    return roundMoney(Math.max(0, Number(sale.salePrice || 0) - Number(sale.tradeInTotalAmount || 0) - collected));
+}
