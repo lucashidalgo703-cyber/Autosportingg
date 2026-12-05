@@ -127,6 +127,23 @@ export function useAdminTransactions() {
         }
     };
 
+    const updateTransactionDetail = useCallback(async (id, payload) => {
+        const response = await fetch(`/api/admin/transactions/${id}/detail`, {
+            method: 'PATCH',
+            headers: getAuthHeaders(),
+            body: JSON.stringify(payload)
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            const err = new Error(data.message || data.error || `Error ${response.status}`);
+            err.status = response.status;
+            err.code = data.code;
+            err.currentTransaction = data.currentTransaction;
+            throw err;
+        }
+        return data;
+    }, []);
+
     const annulTransaction = async (id) => {
         setLoading(true);
         setError(null);
@@ -250,6 +267,7 @@ export function useAdminTransactions() {
         fetchTransactionById,
         createTransaction,
         updateTransaction,
+        updateTransactionDetail,
         annulTransaction,
         bulkAnnulTransactions,
         transferFunds,

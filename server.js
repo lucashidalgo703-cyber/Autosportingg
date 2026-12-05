@@ -60,6 +60,8 @@ import FinanceRecurringRule from './src/models/FinanceRecurringRule.js';
 import CashCount from './src/models/CashCount.js';
 import DailyCashClose from './src/models/DailyCashClose.js';
 import BankReconciliation from './src/models/BankReconciliation.js';
+import { uploadScreenshotReconciliation, confirmReconciliationDecisions, getPopulatedReconciliation, loadCandidateTransactions, findBestMatchingTransaction, updateTransactionUserDetail } from './src/services/bankReconciliationService.js';
+import { extractMovementsFromScreenshots } from './src/services/bankScreenshotExtractor.js';
 import Settlement from './src/models/Settlement.js';
 import Conversation from './src/models/Conversation.js';
 import InternalMessage from './src/models/InternalMessage.js';
@@ -5968,7 +5970,7 @@ const buildCarFromTradeIn = ({ sale, tradeIn, tradeInIndex }) => {
         condition: 'Usado', // Default allowed
         price: isNaN(estimatedValue) ? 0 : estimatedValue,
         currency: tradeIn.currency === 'USD' ? 'U$S' : '$',
-        status: 'Pausado', // Valid enum value
+        status: 'Disponible',
         visibleEnWeb: false,
         plateOrVin: tradeIn.plate || '',
         purchasePrice: isNaN(estimatedValue) ? 0 : estimatedValue,
@@ -6960,6 +6962,10 @@ app.get('/api/admin/transactions', authenticateToken, requirePermission(PERMISSI
             const searchRegex = new RegExp(req.query.search, 'i');
             query.$or = [
                 { concept: searchRegex },
+                { description: searchRegex },
+                { userDetail: searchRegex },
+                { bankDescription: searchRegex },
+                { beneficiary: searchRegex },
                 { category: searchRegex },
                 { notes: searchRegex }
             ];
@@ -7145,10 +7151,13 @@ app.get('/api/admin/transactions/export', authenticateToken, requirePermission(P
             .populate('accountId', 'name')
             .sort({ date: -1 });
 
-        const header = ['Fecha', 'Descripcion', 'Categoria', 'Caja', 'Moneda', 'Tipo', 'Monto'];
+        const header = ['Fecha', 'Descripcion', 'De que fue', 'Destinatario / Remitente', 'Descripcion Banco', 'Categoria', 'Caja', 'Moneda', 'Tipo', 'Monto'];
         const rows = transactions.map(tx => [
-            new Date(tx.date || tx.createdAt).toLocaleDateString('es-AR'),
+            new Date(tx.date || tx.createdAt).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', year: 'numeric' }),
             `"${(tx.concept || tx.description || '').replace(/"/g, '""')}"`,
+            `"${(tx.userDetail || '').replace(/"/g, '""')}"`,
+            `"${(tx.beneficiary || '').replace(/"/g, '""')}"`,
+            `"${(tx.bankDescription || '').replace(/"/g, '""')}"`,
             `"${(tx.category || '').replace(/"/g, '""')}"`,
             `"${(tx.accountId?.name || (tx.accountAssignmentStatus === 'pending' ? 'Cuenta sin asignar' : '')).replace(/"/g, '""')}"`,
             tx.currency,
@@ -7347,12 +7356,71 @@ app.get('/api/admin/transactions/:id', authenticateToken, requirePermission(PERM
     }
 });
 
+function normalizeReceiptImageInput(raw) {
+    if (raw === undefined) return undefined;
+    if (raw === null || raw === '') return null;
+    if (typeof raw !== 'object' || typeof raw.url !== 'string') {
+        throw Object.assign(new Error('La captura del comprobante no es válida.'), { status: 400 });
+    }
+    const url = raw.url.trim();
+    if (!url) return null;
+    const validScheme = /^https:\/\//i.test(url) || /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(url);
+    if (!validScheme || url.length > 4_500_000) {
+        throw Object.assign(new Error('Formato o tamaño de captura de comprobante inválido (usá PNG, JPG o WEBP).'), { status: 400 });
+    }
+    return {
+        url,
+        fileName: String(raw.fileName || 'comprobante.png').trim().slice(0, 180),
+        mimeType: String(raw.mimeType || 'image/png').trim().slice(0, 60),
+        uploadedAt: new Date()
+    };
+}
+
+// POST parse a single receipt/transfer screenshot to prefill a manual Ingreso/Egreso form
+app.post('/api/admin/transactions/parse-receipt', authenticateToken, requirePermission(PERMISSIONS.FINANZAS_WRITE), async (req, res) => {
+    try {
+        if (isSalesRole(req.user)) return res.status(403).json({ message: 'Sin permisos financieros' });
+        const { fileName, mimeType, base64, imageDataUrl, defaultCurrency = 'ARS' } = req.body || {};
+        let resolvedBase64 = typeof base64 === 'string' ? base64.trim() : '';
+        let resolvedMime = mimeType || 'image/png';
+        if (!resolvedBase64 && typeof imageDataUrl === 'string') {
+            const match = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(imageDataUrl.trim());
+            if (match) {
+                resolvedMime = match[1];
+                resolvedBase64 = match[2];
+            }
+        }
+        const result = await extractMovementsFromScreenshots(
+            [{ fileName: fileName || 'comprobante.png', mimeType: resolvedMime, base64: resolvedBase64 }],
+            { defaultCurrency }
+        );
+        const first = result.movements[0] || null;
+        const extracted = first ? {
+            type: first.direction === 'ingreso' ? 'ingreso' : 'egreso',
+            amount: first.amount,
+            currency: first.currency || defaultCurrency,
+            date: first.date || '',
+            beneficiary: first.counterparty || '',
+            bankDescription: first.bankDescription || ''
+        } : null;
+        return res.json({
+            extracted,
+            movement: first,
+            movements: result.movements,
+            warnings: result.warnings || [],
+            usedAutomaticOcr: result.usedAutomaticOcr
+        });
+    } catch (error) {
+        return res.status(error.status || 500).json({ message: error.message || 'No se pudo leer la captura.' });
+    }
+});
+
 // POST admin transaction (manual only)
 app.post('/api/admin/transactions', authenticateToken, requirePermission(PERMISSIONS.FINANZAS_WRITE), async (req, res) => {
     try {
         await connectDB();
         if (isSalesRole(req.user)) return res.status(403).json({ message: 'Sin permisos financieros' });
-        const { type, category, concept, amount, currency, paymentMethod, date, notes, status, saleId, reservationId, clientId, vehicleId, installmentId, payeeCompany, payeeVehicle, beneficiary, dueDate, targetUser, accountId: explicitAccountId, treasuryBoxKey, idempotencyKey } = req.body;
+        const { type, category, concept, userDetail, bankDescription, receiptImage, amount, currency, paymentMethod, date, notes, status, saleId, reservationId, clientId, vehicleId, installmentId, payeeCompany, payeeVehicle, beneficiary, dueDate, targetUser, accountId: explicitAccountId, treasuryBoxKey, idempotencyKey } = req.body;
 
         // Idempotencia para evitar cobros o movimientos duplicados
         const cleanIdempotencyKey = idempotencyKey || req.headers['x-idempotency-key'];
@@ -7393,10 +7461,13 @@ app.post('/api/admin/transactions', authenticateToken, requirePermission(PERMISS
             if (!installment) return res.status(400).json({ message: 'La Cuota vinculada no existe' });
         }
 
+        const normalizedReceiptImage = normalizeReceiptImageInput(receiptImage);
         // Resolve accountId safely
         let account = null;
         if (explicitAccountId && mongoose.isValidObjectId(explicitAccountId)) {
             account = await Account.findById(explicitAccountId);
+            if (!account || account.isActive === false) return res.status(400).json({ message: 'La cuenta seleccionada no está disponible o está inactiva.' });
+            if (account.currency !== currency) return res.status(400).json({ message: `La cuenta ${account.name} opera en ${account.currency} y no coincide con la moneda del movimiento (${currency}).` });
         }
         if (!account) {
             account = await getOrCreateCrmV2Account(currency);
@@ -7408,7 +7479,7 @@ app.post('/api/admin/transactions', authenticateToken, requirePermission(PERMISS
                 const token = req.headers['x-treasury-token'] || req.headers['x-treasury-auth'];
                 if (token) isTreasuryUnlocked = jwt.verify(token, JWT_SECRET).purpose === 'strategic_treasury';
             } catch { /* keep the existing pending-distribution circuit */ }
-            const result = await recordCrmCollection(req.user, { ...req.body, accountId: account._id,
+            const result = await recordCrmCollection(req.user, { ...req.body, receiptImage: normalizedReceiptImage || undefined, accountId: account._id,
                 idempotencyKey: cleanIdempotencyKey || undefined }, { isTreasuryUnlocked });
             if (!result.duplicate) {
                 try { await logAudit({ req, action: 'MOVIMIENTO_CREADO', module: 'finanzas', entityType: 'Transaction',
@@ -7425,7 +7496,10 @@ app.post('/api/admin/transactions', authenticateToken, requirePermission(PERMISS
             type: normalizedTypeLower === 'ingreso' ? 'Ingreso' : 'Egreso', // map to legacy enum
             category,
             concept,
-            description: concept, // map to legacy required field
+            description: bankDescription ? String(bankDescription).trim() : concept, // map to legacy required field
+            bankDescription: bankDescription ? String(bankDescription).trim() : undefined,
+            userDetail: userDetail ? String(userDetail).trim() : undefined,
+            receiptImage: normalizedReceiptImage || undefined,
             amount: Number(amount),
             currency,
             paymentMethod,
@@ -7510,19 +7584,51 @@ app.post('/api/admin/transactions', authenticateToken, requirePermission(PERMISS
     }
 });
 
+// PATCH admin transaction userDetail («¿De qué fue?») sin alterar importes, fechas ni saldos
+app.patch('/api/admin/transactions/:id/detail', authenticateToken, requirePermission(PERMISSIONS.FINANZAS_WRITE), async (req, res) => {
+    try {
+        await connectDB();
+        if (isSalesRole(req.user)) return res.status(403).json({ message: 'Sin permisos financieros' });
+        const user = req.user?.username || req.user?.email || 'Admin';
+        const updated = await updateTransactionUserDetail({
+            transactionId: req.params.id,
+            userDetail: req.body?.userDetail,
+            expectedUpdatedAt: req.body?.expectedUpdatedAt,
+            expectedUserDetail: req.body?.expectedUserDetail,
+            forceOverwrite: Boolean(req.body?.forceOverwrite),
+            user
+        });
+        return res.json(updated);
+    } catch (error) {
+        if (error.status) {
+            return res.status(error.status).json({
+                code: error.code,
+                message: error.message,
+                ...(error.currentTransaction ? { currentTransaction: error.currentTransaction } : {})
+            });
+        }
+        console.error('PATCH /api/admin/transactions/:id/detail error:', error);
+        return res.status(500).json({ message: 'No se pudo actualizar el motivo del movimiento.' });
+    }
+});
+
 // PATCH admin transaction
 app.patch('/api/admin/transactions/:id', authenticateToken, requirePermission(PERMISSIONS.FINANZAS_WRITE), async (req, res) => {
     try {
         await connectDB();
         if (isSalesRole(req.user)) return res.status(403).json({ message: 'Sin permisos financieros' });
-        const { category, concept, paymentMethod, date, notes, status, saleId, reservationId, clientId, vehicleId, installmentId, payeeCompany, payeeVehicle, beneficiary, dueDate, targetUser, amount, type, currency } = req.body;
+        const { category, concept, userDetail, receiptImage, accountId, paymentMethod, date, notes, status, saleId, reservationId, clientId, vehicleId, installmentId, payeeCompany, payeeVehicle, beneficiary, dueDate, targetUser, amount, type, currency } = req.body;
 
         const tx = await Transaction.findOne({ _id: req.params.id, module: 'crm_v2' });
         if (!tx) return res.status(404).json({ message: 'Transaction not found' });
         if (await CollectionRecordingOperation.exists({ transactionId: tx._id }) || await BuyerPaymentProof.exists({ transactionId: tx._id })) {
-            const same = (a, b) => String(a ?? '') === String(b ?? '');
+            const same = (a, b, field) => {
+                if (field === 'type') return String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
+                if (field === 'amount') return Number(a) === Number(b);
+                return String(a ?? '') === String(b ?? '');
+            };
             const financialFields = ['amount', 'currency', 'type', 'accountId', 'saleId', 'reservationId', 'clientId', 'vehicleId', 'installmentId', 'gestoriaId', 'paymentDestination', 'paymentSplits'];
-            if (financialFields.some(field => Object.prototype.hasOwnProperty.call(req.body, field) && !same(req.body[field], tx[field]))) {
+            if (financialFields.some(field => Object.prototype.hasOwnProperty.call(req.body, field) && !same(req.body[field], tx[field], field))) {
                 return res.status(409).json({ message: 'Este cobro tiene una imputación confirmada. Anulalo y registrá la corrección para conservar los saldos.' });
             }
             if (status !== undefined && status !== tx.status) {
@@ -7552,9 +7658,37 @@ app.patch('/api/admin/transactions/:id', authenticateToken, requirePermission(PE
         }
 
         if (concept !== undefined && concept !== tx.concept) {
-            tx.description = concept; // sync legacy field
+            if (!tx.bankDescription) tx.description = concept; // sync legacy field without clobbering bank description
             tx.concept = concept;
             hasChanges = true;
+        }
+
+        if (userDetail !== undefined) {
+            const normalizedUserDetail = String(userDetail || '').trim();
+            const prevUserDetail = tx.userDetail || '';
+            if (normalizedUserDetail !== prevUserDetail) {
+                tx.userDetail = normalizedUserDetail;
+                tx.transactionAuditLog.push({
+                    action: 'EDICION_DETALLE',
+                    field: 'userDetail',
+                    oldValue: prevUserDetail,
+                    newValue: normalizedUserDetail,
+                    details: 'Detalle "¿De qué fue?" actualizado',
+                    user: user,
+                    source: 'CRM_V2'
+                });
+                hasChanges = true;
+            }
+        }
+
+        if (receiptImage !== undefined) {
+            const normalizedReceiptImage = receiptImage === null ? null : normalizeReceiptImageInput(receiptImage);
+            const prevReceiptKey = `${tx.receiptImage?.url || ''}|${tx.receiptImage?.fileName || ''}`;
+            const nextReceiptKey = `${normalizedReceiptImage?.url || ''}|${normalizedReceiptImage?.fileName || ''}`;
+            if (prevReceiptKey !== nextReceiptKey) {
+                tx.receiptImage = normalizedReceiptImage || undefined;
+                hasChanges = true;
+            }
         }
 
         if (paymentMethod !== undefined && paymentMethod !== tx.paymentMethod) {
@@ -7618,12 +7752,22 @@ app.patch('/api/admin/transactions/:id', authenticateToken, requirePermission(PE
         const incomingType = type !== undefined ? (type === 'ingreso' ? 'Ingreso' : (type === 'egreso' ? 'Egreso' : type)) : tx.type;
         const incomingAmount = amount !== undefined ? Number(amount) : tx.amount;
         const incomingCurrency = currency !== undefined ? currency : tx.currency;
+        let targetAccount = null;
+        if (accountId !== undefined && accountId) {
+            if (!mongoose.isValidObjectId(accountId)) return res.status(400).json({ message: 'La cuenta seleccionada no es válida.' });
+            targetAccount = await Account.findById(accountId);
+            if (!targetAccount || targetAccount.isActive === false) return res.status(400).json({ message: 'La cuenta seleccionada no está disponible o está inactiva.' });
+            if (targetAccount.currency !== incomingCurrency) return res.status(400).json({ message: `La cuenta ${targetAccount.name} opera en ${targetAccount.currency} y no coincide con la moneda del movimiento (${incomingCurrency}).` });
+        }
+        const incomingAccountId = targetAccount ? targetAccount._id : oldAccountId;
+        const accountChanged = String(oldAccountId || '') !== String(incomingAccountId || '');
         
         const financialChanged = 
             oldStatus !== incomingStatus ||
             oldType !== incomingType ||
             oldAmount !== incomingAmount ||
-            oldCurrency !== incomingCurrency;
+            oldCurrency !== incomingCurrency ||
+            accountChanged;
 
         if (financialChanged) {
             // 1. Revert old effect if it was activo
@@ -7663,12 +7807,16 @@ app.patch('/api/admin/transactions/:id', authenticateToken, requirePermission(PE
             
             if (currency !== undefined && incomingCurrency !== oldCurrency) {
                 tx.currency = incomingCurrency;
-                const newAccount = await getOrCreateCrmV2Account(incomingCurrency);
+                const newAccount = targetAccount || await getOrCreateCrmV2Account(incomingCurrency);
                 tx.accountId = newAccount._id;
                 hasChanges = true;
             }
             
             // 3. Apply new effect if it is now activo
+            if (accountChanged && targetAccount && String(tx.accountId || '') !== String(targetAccount._id)) {
+                tx.accountId = targetAccount._id;
+                hasChanges = true;
+            }
             if (tx.status === 'activo') {
                 const currentAccount = await Account.findById(tx.accountId);
                 if (currentAccount) {
@@ -14115,8 +14263,8 @@ function parseDateAny(str) {
         const d = parseInt(matchDMY[1], 10);
         const m = parseInt(matchDMY[2], 10) - 1;
         const y = parseInt(matchDMY[3], 10);
-        const date = new Date(y, m, d);
-        if (date.getFullYear() === y && date.getMonth() === m && date.getDate() === d) return date;
+        const date = new Date(Date.UTC(y, m, d, 12, 0, 0));
+        if (date.getUTCFullYear() === y && date.getUTCMonth() === m && date.getUTCDate() === d) return date;
         return null;
     }
 
@@ -14125,8 +14273,8 @@ function parseDateAny(str) {
         const y = parseInt(matchYMD[1], 10);
         const m = parseInt(matchYMD[2], 10) - 1;
         const d = parseInt(matchYMD[3], 10);
-        const date = new Date(y, m, d);
-        if (date.getFullYear() === y && date.getMonth() === m && date.getDate() === d) return date;
+        const date = new Date(Date.UTC(y, m, d, 12, 0, 0));
+        if (date.getUTCFullYear() === y && date.getUTCMonth() === m && date.getUTCDate() === d) return date;
         return null;
     }
 
@@ -14136,6 +14284,23 @@ function parseDateAny(str) {
 
     return null;
 }
+
+app.post('/api/admin/finance/reconciliation/upload-screenshots', authenticateToken, requirePermission(PERMISSIONS.FINANZAS_WRITE), async (req, res) => {
+    try {
+        await connectDB();
+        const { accountId, reconciliationId, images } = req.body;
+        const user = req.user ? (req.user.username || req.user.email || req.user.role) : 'System';
+        const { reconciliation, appended } = await uploadScreenshotReconciliation({
+            accountId,
+            reconciliationId,
+            images,
+            user
+        });
+        res.status(appended ? 200 : 201).json(reconciliation);
+    } catch (error) {
+        res.status(error.status || 500).json({ message: error.message });
+    }
+});
 
 app.post('/api/admin/finance/reconciliation/upload', authenticateToken, requirePermission(PERMISSIONS.FINANZAS_WRITE), async (req, res) => {
     try {
@@ -14158,13 +14323,9 @@ app.post('/api/admin/finance/reconciliation/upload', authenticateToken, requireP
         const firstLine = lines[0] || '';
         const delimiter = firstLine.split(';').length > firstLine.split(',').length ? ';' : ',';
 
-        // Load active transactions for this account up-front to match efficiently
-        // We could also do it line by line, but doing it in memory is faster if we limit to last N months,
-        // however doing Mongoose queries is safer.
-        const recentTransactions = await Transaction.find({ accountId, status: 'activo' }).lean();
-
+        const recentTransactions = await loadCandidateTransactions([account._id]);
+        const usedMatchIds = new Set();
         const reconciliationLines = [];
-        let parsedCount = 0;
 
         for (let i = 0; i < lines.length; i++) {
             const rawLine = lines[i];
@@ -14175,40 +14336,26 @@ app.post('/api/admin/finance/reconciliation/upload', authenticateToken, requireP
             const csvDescription = cols[1]?.trim();
             const csvAmount = parseAmountAny(cols[2]);
 
-            if (!csvDate || !csvDescription || csvAmount === null) continue; // Skip header or invalid
+            if (!csvDate || !csvDescription || csvAmount === null) continue;
 
-            parsedCount++;
-
-            // Match logic
-            const targetType = csvAmount >= 0 ? 'Ingreso' : 'Egreso';
-            const absAmount = Math.abs(csvAmount);
-
-            let bestMatch = null;
-            let bestScore = Infinity;
-
-            for (const tx of recentTransactions) {
-                if (tx.type !== targetType) continue;
-
-                const amountDiff = Math.abs(tx.amount - absAmount);
-                if (amountDiff > 1.0) continue;
-
-                const daysDiff = Math.abs(new Date(tx.date) - csvDate) / (1000 * 60 * 60 * 24);
-                if (daysDiff > 3) continue;
-
-                // Score: days diff + amount diff (lower is better)
-                const score = daysDiff + amountDiff;
-                if (score < bestScore) {
-                    bestScore = score;
-                    bestMatch = tx;
-                }
-            }
+            const bestMatch = findBestMatchingTransaction(
+                { csvDate, csvAmount, currency: account.currency, targetAccountId: account._id, csvDescription },
+                recentTransactions,
+                usedMatchIds,
+                3
+            );
+            if (bestMatch) usedMatchIds.add(String(bestMatch._id));
 
             reconciliationLines.push({
                 rowIndex: i,
-                rawLine: rawLine.substring(0, 200), // truncate just in case
+                rawLine: rawLine.substring(0, 200),
                 csvDate,
-                csvDescription: csvDescription.substring(0, 200),
+                csvDescription: csvDescription.substring(0, 300),
+                counterparty: '',
+                currency: account.currency,
                 csvAmount,
+                userDetail: '',
+                targetAccountId: account._id,
                 matchStatus: bestMatch ? 'matched' : 'unmatched',
                 matchedTransactionId: bestMatch ? bestMatch._id : null
             });
@@ -14222,30 +14369,35 @@ app.post('/api/admin/finance/reconciliation/upload', authenticateToken, requireP
             accountId,
             accountName: account.name,
             currency: account.currency,
+            sourceType: 'csv',
             status: 'pendiente',
             sourceFileName: fileName || 'upload.csv',
+            sourceFiles: [fileName || 'upload.csv'],
             createdBy: user,
             lines: reconciliationLines
         });
 
         await reconciliation.save();
-        res.status(201).json(reconciliation);
+        const populated = await getPopulatedReconciliation(reconciliation._id);
+        const payload = populated.toObject();
+        payload.candidateTransactions = recentTransactions;
+        res.status(201).json(payload);
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        res.status(error.status || 500).json({ message: error.message });
     }
 });
 
 app.get('/api/admin/finance/reconciliation/:id', authenticateToken, requirePermission(PERMISSIONS.FINANZAS_READ), async (req, res) => {
     try {
         await connectDB();
-        const reconciliation = await BankReconciliation.findById(req.params.id)
-            .populate('lines.matchedTransactionId', 'date description amount type category module source')
-            .populate('lines.createdTransactionId', 'date description amount type category module source');
-
+        const reconciliation = await getPopulatedReconciliation(req.params.id);
         if (!reconciliation) return res.status(404).json({ message: 'Conciliación no encontrada' });
-        res.json(reconciliation);
+        const activeAccounts = await Account.find({ isActive: { $ne: false } }).select('_id').lean();
+        const payload = reconciliation.toObject();
+        payload.candidateTransactions = await loadCandidateTransactions(activeAccounts.map(a => a._id));
+        res.json(payload);
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        res.status(error.status || 500).json({ message: error.message });
     }
 });
 
@@ -14254,140 +14406,14 @@ app.post('/api/admin/finance/reconciliation/:id/confirm', authenticateToken, req
         await connectDB();
         const { decisions } = req.body;
         const user = req.user ? (req.user.username || req.user.email || req.user.role) : 'System';
-
-        if (!Array.isArray(decisions)) return res.status(400).json({ message: 'Se esperaba un array de decisiones' });
-
-        const reconciliation = await BankReconciliation.findById(req.params.id);
-        if (!reconciliation) return res.status(404).json({ message: 'Conciliación no encontrada' });
-        if (reconciliation.status === 'confirmado') return res.status(409).json({ message: 'Esta conciliación ya ha sido confirmada' });
-
-        const account = await Account.findById(reconciliation.accountId);
-        if (!account || account.isActive === false) return res.status(404).json({ message: 'Cuenta no encontrada o inactiva' });
-
-        // Prevalidación
-        const allowedActions = ['match', 'create', 'ignore'];
-        const matchedTxIds = new Set();
-        const txCache = {};
-
-        for (const decision of decisions) {
-            const { index, action, category, matchedTransactionId } = decision;
-            if (!allowedActions.includes(action)) return res.status(400).json({ message: `Acción inválida: ${action}` });
-
-            const line = reconciliation.lines.find(l => l.rowIndex === index);
-            if (!line) return res.status(400).json({ message: `Línea no encontrada: ${index}` });
-
-            if (action === 'create' && !category) {
-                return res.status(400).json({ message: 'Categoría requerida para crear movimiento' });
-            }
-
-            if (action === 'match') {
-                if (!matchedTransactionId) return res.status(400).json({ message: 'matchedTransactionId requerido para match' });
-                if (matchedTxIds.has(matchedTransactionId.toString())) {
-                    return res.status(400).json({ message: 'No se puede usar la misma transacción para múltiples matches' });
-                }
-                matchedTxIds.add(matchedTransactionId.toString());
-
-                const tx = await Transaction.findById(matchedTransactionId);
-                if (!tx || tx.status !== 'activo' || !tx.accountId || String(tx.accountId) !== String(reconciliation.accountId)) {
-                    return res.status(400).json({ message: `Transacción inválida para match en línea ${index}` });
-                }
-
-                const expectedType = line.csvAmount >= 0 ? 'Ingreso' : 'Egreso';
-                if (tx.type !== expectedType) return res.status(400).json({ message: `Tipo de transacción incompatible en línea ${index}` });
-
-                const diffAmount = Math.abs(tx.amount - Math.abs(line.csvAmount));
-                if (diffAmount >= 1.0) return res.status(400).json({ message: `Monto incompatible para match en línea ${index}` });
-
-                const diffDays = Math.abs(new Date(tx.date) - line.csvDate) / (1000 * 60 * 60 * 24);
-                if (diffDays > 3) return res.status(400).json({ message: `Fecha fuera de rango para match en línea ${index}` });
-
-                txCache[matchedTransactionId] = tx;
-            }
-        }
-
-        const prevBalance = account.balance;
-        const createdTxs = [];
-
-        try {
-            for (const decision of decisions) {
-                const { index, action, category, matchedTransactionId } = decision;
-                const line = reconciliation.lines.find(l => l.rowIndex === index);
-
-                if (action === 'ignore') {
-                    line.matchStatus = 'ignored';
-                } else if (action === 'match') {
-                    line.matchStatus = 'matched';
-                    line.matchedTransactionId = matchedTransactionId;
-                } else if (action === 'create') {
-                    const amountAbs = Math.abs(line.csvAmount);
-                    const type = line.csvAmount >= 0 ? 'Ingreso' : 'Egreso';
-                    const signature = `[RECON:${reconciliation._id}:line:${index}]`;
-
-                    const existingTx = await Transaction.findOne({
-                        accountId: account._id,
-                        status: 'activo',
-                        notes: signature
-                    });
-
-                    if (existingTx) {
-                        line.matchStatus = 'created';
-                        line.createdTransactionId = existingTx._id;
-                        line.actionCategory = category;
-                        continue;
-                    }
-
-                    const tx = new Transaction({
-                        type,
-                        amount: amountAbs,
-                        currency: account.currency,
-                        description: line.csvDescription,
-                        category,
-                        concept: category,
-                        date: line.csvDate,
-                        accountId: account._id,
-                        module: 'crm_v2',
-                        source: 'manual',
-                        status: 'activo',
-                        notes: signature,
-                        createdBy: user
-                    });
-
-                    await tx.save();
-                    createdTxs.push(tx._id);
-
-                    if (type === 'Ingreso') account.balance += amountAbs;
-                    else account.balance -= amountAbs;
-
-                    line.matchStatus = 'created';
-                    line.createdTransactionId = tx._id;
-                    line.actionCategory = category;
-                }
-            }
-
-            await account.save();
-
-            reconciliation.status = 'confirmado';
-            reconciliation.confirmedAt = new Date();
-            reconciliation.confirmedBy = user;
-            await reconciliation.save();
-
-        } catch (execError) {
-            console.error('Reconciliation confirm failed, rolling back:', execError);
-            if (createdTxs.length > 0) {
-                await Transaction.deleteMany({ _id: { $in: createdTxs } });
-            }
-            await Account.updateOne({ _id: account._id }, { $set: { balance: prevBalance } });
-
-            return res.status(500).json({ message: 'Error al ejecutar confirmación. Se hizo rollback total.' });
-        }
-
-        const updatedReconciliation = await BankReconciliation.findById(reconciliation._id)
-            .populate('lines.matchedTransactionId', 'date description amount type category module source')
-            .populate('lines.createdTransactionId', 'date description amount type category module source');
-
+        const updatedReconciliation = await confirmReconciliationDecisions({
+            reconciliationId: req.params.id,
+            decisions,
+            user
+        });
         res.json(updatedReconciliation);
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        res.status(error.status || 500).json({ message: error.message });
     }
 });
 

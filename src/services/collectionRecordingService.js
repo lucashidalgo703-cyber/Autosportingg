@@ -104,7 +104,7 @@ async function collectionInSession(user, input, options, session) {
     await CollectionRecordingOperation.create([{ _id: operationId, fingerprint, transactionId }], { session });
     const [transaction] = await Transaction.create([{
         _id: transactionId, module: 'crm_v2', source: input.source || (installment ? 'cuota' : sale ? 'venta' : input.reservationId ? 'reserva' : 'manual'),
-        type: 'Ingreso', amount, currency: input.currency, description: input.description || input.concept, concept: input.concept,
+        type: 'Ingreso', amount, currency: input.currency, description: input.description || input.concept, concept: input.concept, bankDescription: input.bankDescription ? String(input.bankDescription).trim() : undefined, userDetail: input.userDetail ? String(input.userDetail).trim() : undefined, receiptImage: input.receiptImage && input.receiptImage.url ? { url: String(input.receiptImage.url), fileName: String(input.receiptImage.fileName || 'comprobante.png').slice(0, 180), mimeType: String(input.receiptImage.mimeType || 'image/png').slice(0, 60), uploadedAt: new Date() } : undefined,
         category: input.category, paymentMethod: input.paymentMethod || 'transferencia', date, notes: input.notes || '',
         accountId: account._id, status: 'activo', saleId: input.saleId || undefined, reservationId: input.reservationId || undefined,
         clientId: input.clientId || undefined, vehicleId: input.vehicleId || undefined, installmentId: input.installmentId || undefined,

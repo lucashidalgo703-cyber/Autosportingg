@@ -52,6 +52,14 @@ const transactionSchema = new mongoose.Schema({
     module: { type: String, enum: ['legacy', 'crm_v2'], default: 'legacy' },
     source: { type: String, enum: ['manual', 'venta', 'reserva', 'cuota', 'otro'], default: 'manual' },
     concept: { type: String },
+    bankDescription: { type: String },
+    userDetail: { type: String },
+    receiptImage: {
+        url: { type: String },
+        fileName: { type: String },
+        mimeType: { type: String },
+        uploadedAt: { type: Date }
+    },
     paymentMethod: {
         type: String,
         set: normalizeTransactionPaymentMethod,

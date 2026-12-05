@@ -21,7 +21,7 @@ const accountWasDebited = tx => Boolean(tx.accountId) && tx.status === 'activo'
     && (tx.accountDebitApplied === undefined ? true : tx.accountDebitApplied);
 const permissionPayload = tx => ({ vehicleId: linkedVehicleId(tx), category: tx.category,
     kind: /taller|mec[aá]nic|chapist|repuestos/i.test(tx.category || '') ? 'workshop' : linkedVehicleId(tx) ? 'vehicle' : 'operational' });
-const fields = ['category', 'concept', 'paymentMethod', 'date', 'notes', 'status', 'saleId', 'reservationId', 'clientId',
+const fields = ['category', 'concept', 'userDetail', 'paymentMethod', 'date', 'notes', 'status', 'saleId', 'reservationId', 'clientId',
     'vehicleId', 'installmentId', 'payeeCompany', 'payeeVehicle', 'beneficiary', 'dueDate', 'targetUser', 'amount', 'type', 'currency', 'accountId', 'accountUnassigned'];
 function parseDate(value, label, optional = false) {
     if (optional && (value === null || value === '')) return undefined;

@@ -19,7 +19,7 @@ import ExpenseQuotaAssignmentModal from '../../../components/crm/finance/modals/
 import FinanceNavigation from '../../../components/crm/finance/FinanceNavigation';
 import FinanceOverview from '../../../components/crm/finance/FinanceOverview';
 import FinanceMovements from '../../../components/crm/finance/FinanceMovements';
-import { financeDateInputValue, filterFinanceTransactions } from '../../../utils/financePresentation';
+import { financeDateInputValue, filterFinanceTransactions, getBatchTransactionIds } from '../../../utils/financePresentation';
 import ConfirmModal from '../../../components/crm/ui/ConfirmModal';
 import PersonalFinanceTab from '../../../components/crm/finance/PersonalFinanceTab';
 import CuotasFinancieras from '../../../components/crm/finance/CuotasFinancieras';
@@ -43,7 +43,8 @@ import PresupuestoTab from '../../../components/crm/finance/tabs/PresupuestoTab'
 import RecurrenciasTab from '../../../components/crm/finance/tabs/RecurrenciasTab';
 import ArqueosTab from '../../../components/crm/finance/tabs/ArqueosTab';
 import CierreCajaTab from '../../../components/crm/finance/tabs/CierreCajaTab';
-import ConciliacionTab from '../../../components/crm/finance/tabs/ConciliacionTab';
+
+
 import AfipIvaTab from '../../../components/crm/finance/tabs/AfipIvaTab';
 import PagoEmpresasTab from '../../../components/crm/finance/tabs/PagoEmpresasTab';
 import SueldosTab from '../../../components/crm/finance/tabs/SueldosTab';
@@ -54,6 +55,7 @@ import ResumenGastosTab from '../../../components/crm/finance/tabs/ResumenGastos
 const FINANCE_TABS = [
     { id: 'resumen', icon: '📊', label: 'Resumen' },
     { id: 'movimientos', icon: '🧾', label: 'Movimientos' },
+
     { id: 'resumen-gastos', icon: '📉', label: 'Resumen Gastos' },
     { id: 'senas', icon: '🤝', label: 'Señas' },
     { id: 'gastos-personales', icon: '👤', label: 'Gastos Personales' },
@@ -74,12 +76,13 @@ const FINANCE_TABS = [
     { id: 'recurrencias', icon: '🔄', label: 'Recurrencias' },
     { id: 'arqueos', icon: '🔍', label: 'Arqueos' },
     { id: 'cierre', icon: '🧮', label: 'Cierre Caja' },
-    { id: 'conciliacion', icon: '✅', label: 'Conciliación' },
+
     { id: 'afip', icon: '🏛️', label: 'AFIP/IVA' }
 ];
 
 const BASE_FILTERS = {
     search: '',
+    accountId: 'todas',
     currency: 'todas',
     paymentMethod: 'todas',
     status: 'todos',
@@ -124,7 +127,7 @@ const isSenaTransaction = (tx) => {
 };
 
 function FinanzasPage() {
-    const { fetchTransactions, fetchTransactionById, createTransaction, updateTransaction, annulTransaction, bulkAnnulTransactions, transferFunds, exportTransactions, fetchMonthlyClose, loading: transactionsLoading, error: transactionsError } = useAdminTransactions();
+    const { fetchTransactions, fetchTransactionById, createTransaction, updateTransaction, updateTransactionDetail, annulTransaction, bulkAnnulTransactions, transferFunds, exportTransactions, fetchMonthlyClose, loading: transactionsLoading, error: transactionsError } = useAdminTransactions();
     const { fetchInstallments, createInstallment, loading: installmentsLoading, payInstallment } = useAdminInstallments();
     const { fetchAccounts, createAccount, updateAccount, deleteAccount, recalculateBalances, loading: accountsLoading } = useAdminAccounts();
     const [allTransactions, setAllTransactions] = useState([]);
@@ -150,6 +153,8 @@ function FinanzasPage() {
     const [isInstallmentModalOpen, setIsInstallmentModalOpen] = useState(false);
     const [selectedInstallmentForPay, setSelectedInstallmentForPay] = useState(null);
     const [installmentFilter, setInstallmentFilter] = useState('Todos');
+    const [motivosBatch, setMotivosBatch] = useState(null);
+    const [showBatchUpload, setShowBatchUpload] = useState(false);
 
     const fetchFinanceDeposits = async () => {
         const token = localStorage.getItem('token');
@@ -249,8 +254,38 @@ function FinanzasPage() {
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
         const tab = params.get('tab');
-        if (tab && FINANCE_TABS.some(t => t.id === tab)) {
+        if (tab === 'motivos') { setActiveTab('movimientos'); setMovementMode('sin_motivo'); }
+        else if (tab === 'conciliacion') { setActiveTab('movimientos'); setShowBatchUpload(true); }
+        else if (tab && FINANCE_TABS.some(t => t.id === tab)) {
             setActiveTab(tab);
+        }
+        const loteId = params.get('lote');
+        if (loteId && /^[a-f0-9]{24}$/i.test(loteId)) {
+            setActiveTab('movimientos');
+            setMovementMode('sin_motivo');
+            setMotivosBatch({ reconciliationId: loteId, label: '', ids: [], loading: true });
+            const token = localStorage.getItem('token');
+            if (token) {
+                fetch(`/api/admin/finance/reconciliation/${loteId}`, {
+                    headers: { Authorization: `Bearer ${token}` }
+                })
+                    .then(r => (r.ok ? r.json() : null))
+                    .then(recon => {
+                        if (!recon) {
+                            setMotivosBatch(null);
+                            return;
+                        }
+                        setMotivosBatch({
+                            reconciliationId: String(recon._id),
+                            label: recon.sourceFileName || recon.accountName || '',
+                            ids: getBatchTransactionIds(recon),
+                            loading: false
+                        });
+                    })
+                    .catch(() => setMotivosBatch(null));
+            } else {
+                setMotivosBatch(null);
+            }
         }
         setTabInitialized(true);
     }, []);
@@ -275,6 +310,7 @@ function FinanzasPage() {
         const url = new URL(window.location);
         if (url.searchParams.get('tab') !== activeTab) {
             url.searchParams.set('tab', activeTab);
+            if (activeTab !== 'movimientos') url.searchParams.delete('lote');
             window.history.replaceState({}, '', url);
         }
     }, [activeTab, tabInitialized]);
@@ -308,7 +344,60 @@ function FinanzasPage() {
         };
     }, [accounts]);
 
-    const filteredTransactions = useMemo(() => filterFinanceTransactions(allTransactions, filters, movementMode), [allTransactions, filters, movementMode]);
+    const filteredTransactions = useMemo(
+        () => filterFinanceTransactions(allTransactions, filters, movementMode, motivosBatch?.ids || null),
+        [allTransactions, filters, movementMode, motivosBatch]
+    );
+
+    const handleCreateAutosportAccount = async () => {
+        try {
+            await createAccount({
+                name: 'AUTOSPORT SRL',
+                type: 'Banco',
+                currency: 'ARS',
+                balance: 0,
+                isActive: true
+            });
+            toast.success('Cuenta AUTOSPORT SRL creada y activada como cuenta principal.');
+            await loadData();
+        } catch (err) {
+            toast.error(err.message || 'No se pudo crear la cuenta AUTOSPORT SRL.');
+        }
+    };
+
+
+
+    const handleOpenMotivosForBatch = (recon) => {
+        const ids = getBatchTransactionIds(recon);
+        const reconciliationId = String(recon?._id || '');
+        setMotivosBatch({
+            reconciliationId,
+            label: recon?.sourceFileName || recon?.accountName || '',
+            ids,
+            loading: false
+        });
+        setActiveTab('movimientos');
+        setMovementMode('sin_motivo');
+        setShowBatchUpload(false);
+        const url = new URL(window.location);
+        url.searchParams.set('tab', 'movimientos');
+        if (reconciliationId) url.searchParams.set('lote', reconciliationId);
+        window.history.replaceState({}, '', url);
+    };
+
+    const handleClearMotivosBatch = () => {
+        setMotivosBatch(null);
+        const url = new URL(window.location);
+        if (url.searchParams.has('lote')) {
+            url.searchParams.delete('lote');
+            window.history.replaceState({}, '', url);
+        }
+    };
+
+    const handleTransactionDetailUpdated = (savedTx) => {
+        if (!savedTx?._id) return;
+        setAllTransactions(prev => prev.map(item => (String(item._id) === String(savedTx._id) ? { ...item, ...savedTx } : item)));
+    };
 
     const senaItems = useMemo(() => {
         return (financeDeposits.items || []).filter((item) => {
@@ -460,7 +549,7 @@ function FinanzasPage() {
                     </div>
                 )}
 
-                <FinanceNavigation tabs={FINANCE_TABS} activeTab={activeTab} onTabChange={setActiveTab}/>
+                <FinanceNavigation tabs={FINANCE_TABS} activeTab={activeTab} onTabChange={(nextTab) => { if (nextTab !== 'movimientos') { handleClearMotivosBatch(); setShowBatchUpload(false); } setActiveTab(nextTab); }}/>
 
                 {transactionsLoading && allTransactions.length === 0 ? (
                     <div className="flex min-h-[360px] items-center justify-center rounded-2xl border border-crm-border bg-crm-surface">
@@ -483,7 +572,20 @@ function FinanzasPage() {
                         {activeTab === 'movimientos' && (
                             <FinanceMovements
                                 filteredTransactions={filteredTransactions}
+                                allTransactions={allTransactions}
+                                accounts={accounts}
+                                onSaveDetail={updateTransactionDetail}
+                                onTransactionUpdated={handleTransactionDetailUpdated}
+                                batchContext={motivosBatch}
+                                onClearBatch={handleClearMotivosBatch}
+                                showBatchUpload={showBatchUpload}
+                                onToggleBatchUpload={setShowBatchUpload}
+                                onRefreshAll={loadData}
+                                onOpenMotivosForBatch={handleOpenMotivosForBatch}
+                                onCreateAutosportAccount={handleCreateAutosportAccount}
                                 totalCount={allTransactions.length}
+
+
                                 filters={filters}
                                 movementMode={movementMode}
                                 onChangeFilters={setFilters}
@@ -495,7 +597,7 @@ function FinanzasPage() {
                                 onMonthlyClose={() => setIsMonthlyCloseOpen(true)}
                                 onTransfer={() => setIsTransferOpen(true)}
                                 onBulkAnnul={handleBulkAnnul}
-                                onNew={() => openTransactionModal({ type: 'ingreso', concept: '', category: '', paymentMethod: 'efectivo' })}
+                                onNew={() => openTransactionModal({ type: 'ingreso', concept: '', category: '', paymentMethod: 'transferencia' })}
                                 onQuickRange={handleQuickRange}
                                 setMovementMode={setMovementMode}
                             />
@@ -544,7 +646,7 @@ function FinanzasPage() {
                         {activeTab === 'recurrencias' && <RecurrenciasTab accounts={accounts} />}
                         {activeTab === 'arqueos' && <ArqueosTab accounts={accounts} />}
                         {activeTab === 'cierre' && <CierreCajaTab />}
-                        {activeTab === 'conciliacion' && <ConciliacionTab accounts={accounts} />}
+
                         {activeTab === 'afip' && <AfipIvaTab />}
                         {activeTab === 'sueldos' && (
                             <SueldosTab
@@ -590,6 +692,7 @@ function FinanzasPage() {
                     isOpen={isModalOpen}
                     onClose={closeModal}
                     transaction={selectedTx}
+                    accounts={accounts}
                     initialData={modalPreset}
                     onSave={handleSaveTransaction}
                     onAnnul={handleAnnulTransaction}

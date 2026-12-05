@@ -6,12 +6,13 @@ const FINANCE_GROUPS = [
     { id: 'cash', label: 'Caja y cuentas', icon: Wallet, tabs: ['movimientos', 'cuentas', 'tarjeta', 'cheques', 'retiros', 'arqueos', 'cierre'] },
     { id: 'collections', label: 'Cobranzas', icon: HandCoins, tabs: ['cuotas', 'senas', 'cobrar-pagar'] },
     { id: 'payments', label: 'Pagos y gastos', icon: CreditCard, tabs: ['resumen-gastos', 'pagos', 'pago-empresas', 'comisiones', 'sueldos', 'taller', 'gastos-personales', 'prestamos', 'recurrencias'] },
-    { id: 'control', label: 'Análisis y control', icon: BarChart3, tabs: ['rentabilidad', 'presupuesto', 'conciliacion', 'afip'] }
+    { id: 'control', label: 'Análisis y control', icon: BarChart3, tabs: ['rentabilidad', 'presupuesto', 'afip'] }
 ];
 
 const SECTION_DESCRIPTIONS = {
     resumen: 'Dinero disponible, actividad por moneda y cuotas que requieren atención.',
-    movimientos: 'Consultá ingresos y egresos, filtrá registros y abrí el detalle de cada movimiento.',
+    movimientos: 'Registrá ingresos y egresos con captura de comprobante, vinculá operaciones, completá motivos en fila y seguí el saldo de AUTOSPORT SRL en vivo.',
+    motivos: 'Completá y corregí en fila el motivo («¿De qué fue?») de cada movimiento bancario.',
     cuentas: 'Administrá las cuentas y consultá sus saldos y movimientos.',
     tarjeta: 'Registrá y consultá los gastos realizados con tarjeta.',
     cheques: 'Controlá cheques recibidos y emitidos, sus estados y vencimientos.',
