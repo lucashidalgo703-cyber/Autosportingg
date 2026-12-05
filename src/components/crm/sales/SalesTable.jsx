@@ -95,7 +95,8 @@ export default function SalesTable({ sales, onViewDetail, onDeleteSale }) {
                     {sale.finance && (
                         <div className="flex flex-col items-end">
                             {sale.finance.collectionStatus === 'sin_cobro' && <span className="text-[10px] font-bold uppercase text-red-300">Sin Cobro</span>}
-                            {sale.finance.collectionStatus === 'parcial' && <span className="text-[10px] font-bold uppercase text-amber-300">Saldo: {sale.saleCurrency} {sale.finance.pendingBalance.toLocaleString('es-AR')}</span>}
+                            {sale.finance.collectionStatus === 'parcial' && <span className="text-[10px] font-bold uppercase text-amber-300">Saldo: {sale.finance.pendingBalance == null ? 'Falta dólar de toma' : `${sale.saleCurrency} ${sale.finance.pendingBalance.toLocaleString('es-AR')}`}</span>}
+                            {sale.finance.collectionStatus === 'cotizacion_pendiente' && <span className="text-[10px] font-bold uppercase text-amber-300">Falta dólar de toma</span>}
                             {sale.finance.collectionStatus === 'cobrada' && <span className="text-[10px] font-bold uppercase text-emerald-300">Cobrada</span>}
                             {sale.finance.collectionStatus === 'sobrecobrada' && <span className="text-[10px] font-bold uppercase text-purple-300">Sobrecobrada</span>}
                         </div>

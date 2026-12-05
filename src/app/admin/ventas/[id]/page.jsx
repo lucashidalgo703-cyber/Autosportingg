@@ -5,7 +5,6 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useAdminSales } from '../../../../hooks/useAdminSales';
 import SaleDetailHeader from '../../../../components/crm/sales/detail/SaleDetailHeader';
 import SaleCommercialPanel from '../../../../components/crm/sales/detail/SaleCommercialPanel';
-import SaleTradeInPanel from '../../../../components/crm/sales/detail/SaleTradeInPanel';
 import SaleLinkedEntitiesPanel from '../../../../components/crm/sales/detail/SaleLinkedEntitiesPanel';
 import SaleChecklistPanel from '../../../../components/crm/sales/detail/SaleChecklistPanel';
 import SaleNotesPanel from '../../../../components/crm/sales/detail/SaleNotesPanel';
@@ -256,10 +255,9 @@ export default function SaleDetailPage() {
                     <div className="min-w-0 space-y-4">
                         <SaleLinkedEntitiesPanel sale={sale} onUpdate={loadSale} returnTo={returnTo}/>
                         <SaleStatusPanel sale={sale} onSave={handleSave}/>
-                        <SaleTradeInPanel sale={sale} onUpdate={loadSale} returnTo={returnTo}/>
                     </div>
                     <div className="min-w-0">
-                        <SaleCommercialPanel sale={sale} onSave={handleSave} planActions={{
+                        <SaleCommercialPanel sale={sale} onSave={handleSave} onTradeInsUpdate={updatedSale => updatedSale ? setSale(updatedSale) : loadSale()} returnTo={returnTo} planActions={{
                             preview: () => previewInstallmentPlanCancel(id),
                             cancel: async (args) => { const r = await cancelInstallmentPlan(id, args); await loadSale(); return r; }
                         }}/>

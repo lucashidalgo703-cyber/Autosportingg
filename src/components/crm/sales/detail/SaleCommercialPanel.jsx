@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 import CrmInput from '../../ui/CrmInput';
 import CrmSelect from '../../ui/CrmSelect';
-import { computeCommissionAmount, computeSaleProfit, parseDecimal, validateCommissionPercent } from '../../../../utils/saleCommercial';
+import SaleTradeInPanel from './SaleTradeInPanel';
+import { computeCommissionAmount, computeSaleProfit, convertSaleAmount, parseDecimal, roundMoney, validateCommissionPercent } from '../../../../utils/saleCommercial';
 import { useAuth } from '../../../../context/AuthContext';
 import { hasPermission, PERMISSIONS } from '../../../../utils/adminPermissions';
 
@@ -96,12 +97,12 @@ export const computeFinancingValues = (
     };
 };
 
-export default function SaleCommercialPanel({ sale, onSave, planActions }) {
+export default function SaleCommercialPanel({ sale, onSave, onTradeInsUpdate, returnTo, planActions }) {
     const { user } = useAuth();
     const [isEditing, setIsEditing] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
+    const [isEditingTradeIn, setIsEditingTradeIn] = useState(false);
     const [planCancel, setPlanCancel] = useState(null); // { preview, reason, busy }
-    const [previewExchangeRate, setPreviewExchangeRate] = useState('');
 
     const [editForm, setEditForm] = useState({
         salePrice: 0,
@@ -225,12 +226,19 @@ export default function SaleCommercialPanel({ sale, onSave, planActions }) {
             const parsed = parseDecimal(editForm.exchangeRate);
             return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
         }
-        if (previewExchangeRate !== '') {
-            const parsed = parseDecimal(previewExchangeRate);
-            if (Number.isFinite(parsed) && parsed > 0) return parsed;
-        }
         return Number(sale.exchangeRate) > 0 ? Number(sale.exchangeRate) : null;
     })();
+
+    const liveDepositAmount = Number(isEditing ? editForm.depositAppliedAmount : sale.depositAppliedAmount) || 0;
+    const liveDepositCurrency = (isEditing ? editForm.depositAppliedCurrency : sale.depositAppliedCurrency) || liveCurrency;
+    const liveDepositEquivalent = convertSaleAmount(liveDepositAmount, liveDepositCurrency, liveCurrency, activeExchangeRate);
+    const liveTradeInValues = (sale.tradeIns || []).map(item => convertSaleAmount(item.estimatedValue, item.currency || liveCurrency, liveCurrency, activeExchangeRate));
+    const liveTradeInTotal = liveTradeInValues.every(value => value !== null)
+        ? roundMoney(liveTradeInValues.reduce((sum, value) => sum + value, 0)) : null;
+    const liveCommercialBalance = liveDepositEquivalent !== null && liveTradeInTotal !== null
+        ? roundMoney(livePrice - liveDepositEquivalent - liveTradeInTotal) : null;
+    const hasMixedCurrencies = (liveDepositAmount > 0 && liveDepositCurrency !== liveCurrency)
+        || (sale.tradeIns || []).some(item => Number(item.estimatedValue) > 0 && item.currency !== liveCurrency);
 
     const vehicleObj = sale.vehicleId && typeof sale.vehicleId === 'object' ? sale.vehicleId : null;
     const liveProfit = computeSaleProfit({
@@ -247,7 +255,7 @@ export default function SaleCommercialPanel({ sale, onSave, planActions }) {
     });
 
     const handleSaveClick = async () => {
-        if (!onSave) return;
+        if (!onSave || isSaving) return;
         const isFinanced = editForm.paymentMethod?.toLowerCase() === 'financiado';
 
         if (editForm.commissionSettings.mode === 'percent') {
@@ -385,14 +393,14 @@ export default function SaleCommercialPanel({ sale, onSave, planActions }) {
     const hasExistingFinancing = Boolean(sale.financingDetails?.hasFinancing);
 
     return (
-        <div className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-crm-border bg-crm-surface shadow-sm">
+        <div role="region" aria-label="Condiciones comerciales" className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-crm-border bg-crm-surface shadow-sm">
             {/* Header del Panel */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-crm-border bg-crm-surface-raised px-4 py-3">
                 <div className="flex items-center gap-2">
                     <DollarSign size={16} className="text-emerald-300" />
                     <h3 className="m-0 text-sm font-bold uppercase tracking-[0.08em] text-crm-fg">Condiciones Comerciales</h3>
                 </div>
-                {canEdit && !isEditing && (
+                {canEdit && !isEditing && !isEditingTradeIn && (
                     <button
                         onClick={handleEditClick}
                         className="flex items-center gap-2 rounded-lg border border-crm-border-strong bg-crm-bg px-3 py-1.5 text-xs font-bold text-crm-fg transition-colors hover:bg-crm-surface-raised"
@@ -912,11 +920,12 @@ export default function SaleCommercialPanel({ sale, onSave, planActions }) {
                 {/* SEÑA APLICADA (INFORMACIÓN INDEPENDIENTE) */}
                 <div className="grid grid-cols-1 gap-3">
                     <div className="rounded-xl border border-crm-border bg-crm-surface-raised p-3">
-                        <span className="mb-2 block text-[10px] font-bold uppercase tracking-[0.08em] text-crm-fg-muted">Seña Registrada</span>
+                        <span className="mb-2 block text-[10px] font-bold uppercase tracking-[0.08em] text-crm-fg-muted">Seña / entrega registrada</span>
                         {isEditing ? (
                             <div className="flex gap-2">
                                 <div className="w-16 shrink-0">
                                     <CrmSelect 
+                                        aria-label="Moneda de la entrega"
                                         value={editForm.depositAppliedCurrency} 
                                         onChange={(e) => setEditForm({...editForm, depositAppliedCurrency: e.target.value})} 
                                         className="h-8 bg-crm-surface px-1 text-xs font-bold"
@@ -927,6 +936,7 @@ export default function SaleCommercialPanel({ sale, onSave, planActions }) {
                                 </div>
                                 <div className="min-w-0 flex-1">
                                     <CrmInput 
+                                        aria-label="Importe de la entrega"
                                         type="number" 
                                         min="0" 
                                         value={editForm.depositAppliedAmount} 
@@ -947,6 +957,42 @@ export default function SaleCommercialPanel({ sale, onSave, planActions }) {
                         )}
                     </div>
                 </div>
+
+                {!isEditingTradeIn && <div role="region" aria-label="Dólar de toma y conversión" className="space-y-3 rounded-xl border border-sky-500/20 bg-sky-500/5 p-3">
+                    {isEditing ? (
+                        <label className="block space-y-2 text-sm font-bold text-sky-200">
+                            <span>Dólar de toma (ARS por 1 USD)</span>
+                            <CrmInput
+                                aria-label="Dólar de toma (ARS por 1 USD)"
+                                type="number" min="0" step="any" inputMode="decimal" placeholder="Ej.: 1300"
+                                value={editForm.exchangeRate}
+                                onChange={event => setEditForm({ ...editForm, exchangeRate: event.target.value })}
+                                className="h-10 w-full bg-crm-bg px-3 text-sm font-bold"
+                            />
+                        </label>
+                    ) : (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                            <span className="font-bold text-sky-200">Dólar de toma</span>
+                            <strong>{activeExchangeRate ? `1 USD = ${formatMoney(activeExchangeRate, 'ARS')}` : 'Sin cotización registrada'}</strong>
+                        </div>
+                    )}
+                    <p className="m-0 text-xs leading-5 text-crm-fg-muted">Podés combinar pesos y dólares. Indicá a cuánto tomás cada dólar; los importes originales se conservan y el saldo se calcula en {liveCurrency}.</p>
+                    {(isEditing || hasMixedCurrencies || activeExchangeRate) && (
+                        <div aria-live="polite" className="space-y-2 border-t border-sky-500/15 pt-3 text-sm">
+                            <div className="flex flex-wrap justify-between gap-2"><span>Entrega aplicada en {liveCurrency}</span><strong>{liveDepositEquivalent !== null ? formatMoney(liveDepositEquivalent, liveCurrency) : 'Falta dólar de toma'}</strong></div>
+                            <div className="flex flex-wrap justify-between gap-2"><span>Permutas aplicadas en {liveCurrency}</span><strong>{liveTradeInTotal !== null ? formatMoney(liveTradeInTotal, liveCurrency) : 'Falta dólar de toma'}</strong></div>
+                            <div className="flex flex-wrap justify-between gap-2"><span>Saldo luego de entrega y permutas</span><strong>{liveCommercialBalance !== null ? formatMoney(liveCommercialBalance, liveCurrency) : 'Falta dólar de toma'}</strong></div>
+                        </div>
+                    )}
+                </div>}
+
+                <SaleTradeInPanel
+                    sale={sale}
+                    onUpdate={onTradeInsUpdate}
+                    returnTo={returnTo}
+                    disabled={isEditing || isSaving}
+                    onEditingChange={setIsEditingTradeIn}
+                />
 
                 {/* COMISIÓN */}
                 <div className="rounded-xl border border-crm-border bg-crm-surface-raised p-3">
@@ -1067,11 +1113,13 @@ export default function SaleCommercialPanel({ sale, onSave, planActions }) {
                         <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-crm-fg-muted">Gastos de Venta</span>
                         {isEditing && (
                             <button
+                                type="button"
+                                disabled={isSaving}
                                 onClick={() => setEditForm({
                                     ...editForm,
                                     saleExpenses: [...editForm.saleExpenses, { description: '', amount: 0, currency: editForm.saleCurrency, status: 'Pendiente' }]
                                 })}
-                                className="flex items-center gap-1 text-[10px] font-bold text-crm-fg-muted hover:text-white"
+                                className="flex items-center gap-1 text-[10px] font-bold text-crm-fg-muted hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 <Plus size={12} /> Agregar Gasto
                             </button>
@@ -1104,6 +1152,7 @@ export default function SaleCommercialPanel({ sale, onSave, planActions }) {
                                 <div key={i} className="flex flex-col gap-2 rounded-lg border border-crm-border bg-crm-surface p-2">
                                     <div className="flex items-center gap-2">
                                         <CrmInput 
+                                            aria-label={`Descripción del gasto ${i + 1}`}
                                             value={exp.description}
                                             onChange={(e) => {
                                                 const newExpenses = [...editForm.saleExpenses];
@@ -1114,6 +1163,7 @@ export default function SaleCommercialPanel({ sale, onSave, planActions }) {
                                             className="h-8 min-w-0 flex-1 bg-crm-bg px-2 text-xs font-bold"
                                         />
                                         <button 
+                                            aria-label={`Quitar gasto ${i + 1}`}
                                             onClick={() => {
                                                 const newExpenses = editForm.saleExpenses.filter((_, idx) => idx !== i);
                                                 setEditForm({...editForm, saleExpenses: newExpenses});
@@ -1123,43 +1173,57 @@ export default function SaleCommercialPanel({ sale, onSave, planActions }) {
                                             <Trash2 size={14} />
                                         </button>
                                     </div>
-                                    <div className="flex items-center gap-2">
-                                        <CrmSelect
-                                            value={exp.currency}
-                                            onChange={(e) => {
-                                                const newExpenses = [...editForm.saleExpenses];
-                                                newExpenses[i].currency = e.target.value;
-                                                setEditForm({...editForm, saleExpenses: newExpenses});
-                                            }}
-                                            className="h-8 w-16 bg-crm-bg px-1 text-xs font-bold"
-                                        >
-                                            <option value="ARS">ARS</option>
-                                            <option value="USD">USD</option>
-                                        </CrmSelect>
-                                        <CrmInput 
-                                            type="number" 
-                                            min="0" 
-                                            value={exp.amount} 
-                                            onChange={(e) => {
-                                                const newExpenses = [...editForm.saleExpenses];
-                                                newExpenses[i].amount = e.target.value;
-                                                setEditForm({...editForm, saleExpenses: newExpenses});
-                                            }} 
-                                            className="h-8 min-w-0 flex-1 bg-crm-bg px-2 text-xs font-bold text-right"
-                                        />
-                                        <CrmSelect
-                                            value={exp.status}
-                                            onChange={(e) => {
-                                                const newExpenses = [...editForm.saleExpenses];
-                                                newExpenses[i].status = e.target.value;
-                                                setEditForm({...editForm, saleExpenses: newExpenses});
-                                            }}
-                                            className="h-8 w-24 bg-crm-bg px-1 text-[10px] font-bold"
-                                        >
-                                            <option value="Pendiente">Pendiente</option>
-                                            <option value="En Proceso">En Proceso</option>
-                                            <option value="Pagado">Pagado</option>
-                                        </CrmSelect>
+                                    <div className="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
+                                        <label className="col-span-2 block min-w-0 space-y-1">
+                                            <span className="block text-xs font-medium text-crm-fg-muted">Importe</span>
+                                            <CrmInput
+                                                aria-label={`Importe del gasto ${i + 1}`}
+                                                type="number"
+                                                inputMode="decimal"
+                                                step="any"
+                                                min="0"
+                                                value={exp.amount}
+                                                onChange={(e) => {
+                                                    const newExpenses = [...editForm.saleExpenses];
+                                                    newExpenses[i].amount = e.target.value;
+                                                    setEditForm({...editForm, saleExpenses: newExpenses});
+                                                }}
+                                                className="h-9 min-w-0 bg-crm-bg px-3 font-bold text-right"
+                                            />
+                                        </label>
+                                        <label className="block min-w-0 space-y-1">
+                                            <span className="block text-xs font-medium text-crm-fg-muted">Moneda</span>
+                                            <CrmSelect
+                                                aria-label={`Moneda del gasto ${i + 1}`}
+                                                value={exp.currency}
+                                                onChange={(e) => {
+                                                    const newExpenses = [...editForm.saleExpenses];
+                                                    newExpenses[i].currency = e.target.value;
+                                                    setEditForm({...editForm, saleExpenses: newExpenses});
+                                                }}
+                                                className="h-9 min-w-0 bg-crm-bg px-2 font-bold"
+                                            >
+                                                <option value="ARS">ARS</option>
+                                                <option value="USD">USD</option>
+                                            </CrmSelect>
+                                        </label>
+                                        <label className="block min-w-0 space-y-1">
+                                            <span className="block text-xs font-medium text-crm-fg-muted">Estado</span>
+                                            <CrmSelect
+                                                aria-label={`Estado del gasto ${i + 1}`}
+                                                value={exp.status}
+                                                onChange={(e) => {
+                                                    const newExpenses = [...editForm.saleExpenses];
+                                                    newExpenses[i].status = e.target.value;
+                                                    setEditForm({...editForm, saleExpenses: newExpenses});
+                                                }}
+                                                className="h-9 min-w-0 bg-crm-bg px-2 font-bold"
+                                            >
+                                                <option value="Pendiente">Pendiente</option>
+                                                <option value="En Proceso">En Proceso</option>
+                                                <option value="Pagado">Pagado</option>
+                                            </CrmSelect>
+                                        </label>
                                     </div>
                                 </div>
                             ))}
@@ -1168,17 +1232,22 @@ export default function SaleCommercialPanel({ sale, onSave, planActions }) {
                             )}
                         </div>
                     )}
+                    {isEditing && (
+                        <div className="mt-3 space-y-2 border-t border-crm-border pt-3">
+                            <p className="m-0 text-xs leading-5 text-crm-fg-muted">Guarda los gastos y los demás cambios de las condiciones comerciales.</p>
+                            <button
+                                type="button"
+                                onClick={handleSaveClick}
+                                disabled={isSaving}
+                                aria-busy={isSaving}
+                                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-crm-red px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-crm-red-hover disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                {!isSaving && <Check size={16} />}
+                                {isSaving ? 'Guardando gastos...' : 'Guardar gastos'}
+                            </button>
+                        </div>
+                    )}
                 </div>
-
-                {/* VEHÍCULO TOMADO / PERMUTA */}
-                {sale.tradeInTotalAmount > 0 && (
-                    <div className="flex items-center justify-between rounded-xl border border-purple-500/20 bg-purple-500/10 p-3">
-                        <span className="text-xs font-bold uppercase tracking-[0.08em] text-purple-300">Vehículo Tomado (Permuta)</span>
-                        <span className="text-sm font-bold text-purple-200">
-                            - {formatMoney(sale.tradeInTotalAmount, sale.saleCurrency || 'ARS')}
-                        </span>
-                    </div>
-                )}
 
                 {/* GANANCIA Y FLUJO DE EFECTIVO */}
                 {canViewCostAndProfit ? (
@@ -1294,38 +1363,6 @@ export default function SaleCommercialPanel({ sale, onSave, planActions }) {
                             )}
                         </div>
 
-                        {/* Cotización USD/ARS para operaciones multimoneda */}
-                        {(isEditing || !liveProfit.costComparable || !liveProfit.commissionComparable || liveProfit.excludedExpensesCount > 0 || sale.exchangeRate > 0) && (
-                            <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2 text-[11px]">
-                                <span className="text-crm-fg-muted">
-                                    Cotización registrada (ARS por 1 USD):
-                                </span>
-                                {isEditing ? (
-                                    <CrmInput
-                                        type="number"
-                                        min="0"
-                                        step="any"
-                                        placeholder="Ej: 1200"
-                                        value={editForm.exchangeRate}
-                                        onChange={(e) => setEditForm({ ...editForm, exchangeRate: e.target.value })}
-                                        className="h-7 w-32 bg-crm-bg px-2 text-xs text-right font-bold"
-                                    />
-                                ) : (
-                                    <div className="flex items-center gap-2">
-                                        <CrmInput
-                                            type="number"
-                                            min="0"
-                                            step="any"
-                                            placeholder={sale.exchangeRate ? String(sale.exchangeRate) : 'Cotización USD/ARS'}
-                                            value={previewExchangeRate}
-                                            onChange={(e) => setPreviewExchangeRate(e.target.value)}
-                                            className="h-7 w-36 bg-crm-bg px-2 text-xs text-right font-bold"
-                                        />
-                                    </div>
-                                )}
-                            </div>
-                        )}
-
                         {/* DISTINCIÓN EXPLÍCITA ENTRE GANANCIA DE LA OPERACIÓN Y DINERO EFECTIVAMENTE COBRADO */}
                         <div className="mt-1 flex flex-col gap-1 rounded-lg border border-sky-500/25 bg-sky-500/10 p-2.5 text-[11px] text-sky-100">
                             <div className="flex justify-between">
@@ -1336,14 +1373,14 @@ export default function SaleCommercialPanel({ sale, onSave, planActions }) {
                             </div>
                             {Number(sale.tradeInTotalAmount) > 0 && (
                                 <div className="flex justify-between text-purple-200">
-                                    <span>Capital recibido en permuta (vehículo tomado, no es efectivo)</span>
+                                    <span>Capital recibido en permutas (vehículos tomados, no es efectivo)</span>
                                     <span className="font-bold">{formatMoney(sale.tradeInTotalAmount, sale.saleCurrency || 'ARS')}</span>
                                 </div>
                             )}
                             <div className="flex justify-between text-sky-200/80">
                                 <span>Saldo pendiente de cobro</span>
                                 <span className="font-bold">
-                                    {formatMoney(Math.max(0, sale.finance?.pendingBalance ?? ((sale.salePrice || 0) - (sale.tradeInTotalAmount || 0) - (sale.finance?.netoCobrado || 0))), sale.saleCurrency || 'ARS')}
+                                    {sale.finance?.missingExchangeRate ? 'Falta dólar de toma' : formatMoney(Math.max(0, sale.finance?.pendingBalance ?? ((sale.salePrice || 0) - (sale.tradeInTotalAmount || 0) - (sale.finance?.netoCobrado || 0))), sale.saleCurrency || 'ARS')}
                                 </span>
                             </div>
                             <span className="text-[10px] text-sky-200/75 mt-0.5">

@@ -80,6 +80,18 @@ export const normalizeCurrency = (code) => {
     return 'ARS';
 };
 
+// The agreed dollar rate is always ARS per USD. Keep original amounts and
+// round only the final total so multiple conversions do not accumulate cents.
+export const convertSaleAmount = (value, fromCurrency, toCurrency, exchangeRate) => {
+    const amount = Number(value);
+    if (!Number.isFinite(amount) || amount < 0 || !['ARS', 'USD'].includes(fromCurrency) || !['ARS', 'USD'].includes(toCurrency)) return null;
+    if (amount === 0 || fromCurrency === toCurrency) return amount;
+    const rate = parseDecimal(exchangeRate);
+    if (!Number.isFinite(rate) || rate <= 0) return null;
+    const converted = fromCurrency === 'USD' ? amount * rate : amount / rate;
+    return Number.isFinite(converted) ? converted : null;
+};
+
 // Comisión por porcentaje: importe = base × porcentaje / 100.
 // La base es el precio total pactado de la venta (en ventas financiadas, el total de la operación:
 // entrega + cuotas con interés). No se suman por separado entrega, cuotas ni permutas.

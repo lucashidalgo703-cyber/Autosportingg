@@ -1,4 +1,56 @@
 export const helpRegistry = [
+    {
+        id: 'atlas-planificacion-financiera',
+        emoji: '📊',
+        title: 'Atlas: Compra por Lote y Calendario Financiero',
+        category: 'finanzas',
+        icon: 'CalendarDays',
+        route: '/admin/tesoreria-estrategica',
+        roles: ['Owner'],
+        summary: 'Evaluá propuestas de compra y vencimientos con los registros actuales del sistema, separados en ARS y USD.',
+        steps: [
+            { title: 'Ingresar y actualizar', body: 'Validá tu PIN de Tesorería y abrí Decisiones. Revisá la fecha de corte, las fuentes y las advertencias antes de calcular.' },
+            { title: 'Armar una compra', body: 'En Compra por Lote seleccioná o ingresá las unidades de tu propuesta. Completá precios, gastos, participación propia, fechas y estimaciones de venta. Compará la inversión y el efecto sobre el piso de caja.' },
+            { title: 'Consultar vencimientos', body: 'En Calendario Financiero elegí moneda, horizonte y escenario. Abrí cada evento para consultar su origen y saldo pendiente. Los cobros previstos requieren confirmación antes de comprometer una compra.' },
+            { title: 'Guardar escenarios', body: 'Guardá la propuesta o el escenario con un nombre para retomarlo. Al recuperarlo, revisá los datos actuales y las fechas: guardar una simulación no registra pagos, compras ni movimientos de caja.' }
+        ],
+        tips: ['Un dato pendiente de conciliación debe revisarse en su registro de origen; no reemplaces un saldo desconocido por cero.', 'ARS y USD se calculan por separado. Las ventas estimadas son supuestos de planificación.'],
+        keywords: ['atlas', 'compra por lote', 'calendario financiero', 'simulacion', 'liquidez', 'propuestas', 'escenarios']
+    },
+    {
+        id: 'atlas-control-publicaciones',
+        emoji: '🔎',
+        title: 'Atlas: control de publicaciones y revisión de precios',
+        category: 'comercial',
+        icon: 'CheckSquare',
+        route: '/admin/agenda/publicaciones',
+        roles: ['Owner', 'Ventas', 'Contenido autorizado'],
+        summary: 'Asigná revisiones, documentá diferencias y verificá las correcciones con evidencia.',
+        steps: [
+            { title: 'Preparar el circuito', body: 'Dirección revisa Puesta en marcha de publicaciones, configura los horarios laborales y asigna unidades a vendedores activos con sus canales. Puede sincronizar las tareas manualmente.' },
+            { title: 'Verificar y corregir', body: 'El vendedor completa el checklist. Si encuentra un error, registra la diferencia, la propuesta y la evidencia. El responsable documenta la corrección y el vendedor vuelve a verificar antes del cierre.' },
+            { title: 'Revisar el precio', body: 'Dirección ingresa comparables recientes de la misma moneda y registra su recomendación. Se requieren tres referencias vigentes para calcular la mediana. La autorización deja historial del precio vigente.' }
+        ],
+        tips: ['Las revisiones y correcciones de canales externos se realizan por las personas responsables.', 'La agenda automática requiere habilitación del servidor; el panel informa si está habilitada.'],
+        keywords: ['atlas', 'publicaciones', 'comparables', 'precios', 'auditoria', 'asignaciones', 'correcciones']
+    },
+    {
+        id: 'academy-procedimientos-internos',
+        emoji: '📚',
+        title: 'Academy: procedimientos internos',
+        category: 'administracion',
+        icon: 'BookOpen',
+        route: '/admin/academy/procedimientos',
+        roles: ['Owner', 'Ventas', 'Gestoría', 'Administrativo', 'Contenido autorizado'],
+        summary: 'Mantené versiones aprobadas de los procedimientos y registrá su lectura y comprensión.',
+        steps: [
+            { title: 'Preparar contenido', body: 'El propietario carga los borradores iniciales o crea un procedimiento. Revisa responsables, pasos y criterios con el equipo antes de enviarlo a revisión.' },
+            { title: 'Revisar y publicar', body: 'Los procedimientos de Gestoría y Administración requieren validación técnica. El propietario aprueba y pone en vigencia la versión revisada. Los borradores no se muestran al personal.' },
+            { title: 'Asignar y acompañar', body: 'Asigná lecturas a los roles correspondientes e incorporá al personal nuevo. Cada empleado registra lectura, evaluación cuando exista y comprensión. El propietario consulta las dificultades reportadas para revisar el contenido.' }
+        ],
+        tips: ['Los borradores operativos deben adaptarse a la agencia y aprobarse antes de aplicarse.', 'Al publicar una versión nueva se conserva el historial y se requiere una lectura nueva.'],
+        keywords: ['academy', 'procedimientos', 'manual', 'borradores', 'lecturas', 'evaluaciones', 'dificultades']
+    },
 
     // ---------------------------------------------------------
     // CATEGORÍA: PRIMEROS PASOS
@@ -195,6 +247,7 @@ export const helpRegistry = [
         summary: 'Mantené tu cartera de contactos al día y registrá todas sus interacciones.',
         steps: [
             { title: 'Alta de cliente', body: 'Desde la grilla, hacé clic en "Nuevo Cliente". Cargá nombre, teléfono y correo.' },
+            { title: 'Asignar vendedor', body: 'En Nuevo Cliente o Editar Cliente, elegí un usuario activo en Vendedor asignado y guardá el cliente. La selección se conserva al volver a abrirlo. Usá Sin vendedor para quitar la asignación. Las solicitudes de alta de vendedores conservan la asignación al solicitante. Si la lista no carga, tocá Reintentar carga de vendedores.' },
             { title: 'Historial', body: 'Entrá a la ficha del cliente para ver todo: llamadas, ventas previas y notas.' },
             { title: 'Vehículo de interés', body: 'Asignale qué auto está buscando para poder filtrarlo luego.' },
             { title: 'Duplicados', body: 'El sistema te va a avisar si intentás cargar un DNI o celular que ya existe.' }
@@ -236,12 +289,14 @@ export const helpRegistry = [
         steps: [
             { title: 'Listado global', body: 'Revisá todas las ventas, filtrá por estado (Señado, Vendido, Entregado) y vendedor.' },
             { title: 'Ver detalles', body: 'Hacé clic en una venta para ver montos exactos, comisiones y autos involucrados.' },
+            { title: 'Varias permutas', body: 'En la ficha de la venta, entrá a Operación y buscá Condiciones comerciales. En Vehículos en permuta tocá Agregar vehículo, completá sus datos y guardalo. Usá Agregar otro vehículo para cargar más unidades; el total y el saldo se actualizan al guardar. Podés editar cada permuta por separado.' },
+            { title: 'Entrega y permutas en distintas monedas', body: 'Conservá la moneda original de cada entrega y vehículo. En Dólar de toma (ARS por 1 USD) indicá cuántos pesos tomás por dólar, por ejemplo 1300. Una entrega de USD 12.000 equivale entonces a ARS 15.600.000. Podés cargar la cotización al editar las condiciones o junto con una permuta; se guarda y convierte los importes para calcular el saldo.' },
             { title: 'Auditoría', body: 'Revisá qué usuario modificó el precio o cambió los estados de la operación.' }
         ],
         tips: [
             'Las ventas eliminadas quedan registradas por seguridad en el historial de auditoría.'
         ],
-        keywords: ['operaciones', 'boletos', 'facturacion', 'ingresos']
+        keywords: ['operaciones', 'boletos', 'facturacion', 'ingresos', 'permutas', 'condiciones comerciales']
     },
     {
         id: 'mis-ventas',
@@ -254,6 +309,8 @@ export const helpRegistry = [
         summary: 'Tu tablero personal para ver qué vendiste este mes y hacerles seguimiento.',
         steps: [
             { title: 'Tus operaciones', body: 'Acá solo vas a ver las ventas donde vos sos el vendedor asignado.' },
+            { title: 'Vehículos en permuta', body: 'Abrí la ficha de tu venta y buscá Condiciones comerciales en Operación. Guardá cada unidad con Agregar vehículo y repetí con Agregar otro vehículo para recibir varios autos en parte de pago.' },
+            { title: 'Dólar de toma', body: 'Podés combinar una entrega en USD con permutas en ARS. Ingresá el valor acordado en Dólar de toma (ARS por 1 USD), dentro de condiciones comerciales o al cargar la permuta. Revisá el equivalente y el saldo antes de guardar.' },
             { title: 'Controlá señas', body: 'Si un auto está señado, fijate los días de vencimiento para apurar al cliente.' },
             { title: 'Generá entregas', body: 'Coordiná la fecha de entrega y dejá la nota en el sistema.' }
         ],

@@ -51,16 +51,16 @@ export function reserveBudget(directory) {
     };
 }
 
-export async function openAiAnalysis({ input, schema, env = process.env, transport = fetch, systemPrompt = instructions, reserve }) {
+export async function openAiAnalysis({ input, schema, env = process.env, transport = fetch, systemPrompt = instructions, reserve, outputTokens = limits.output }) {
     const configured = reserve ? env.AUTOSPORTING_OPENAI_TEST_KEY?.trim() && env.AUTOSPORTING_FINANCIAL_AI_MODEL===model :
         analysisMode(env)==='configured';
     if (!configured) throw failure(configuration);
     const body = JSON.stringify({ model, store:false, service_tier:'default', reasoning:{effort:'none'},
-        instructions:systemPrompt, input: JSON.stringify(input), max_output_tokens:limits.output,
+        instructions:systemPrompt, input: JSON.stringify(input), max_output_tokens:outputTokens,
         text:{format:{type:'json_schema',name:'financial_analysis',strict:true,schema}} });
     // UTF-8 bytes bound text tokens conservatively, including the schema; reserve extra for framing.
     if (Buffer.byteLength(body) + 1024 > limits.input ||
-        maxEstimatedUsd > limits.reservation ||
+        !Number.isSafeInteger(outputTokens) || outputTokens < 1 || estimatedUsd(limits.input,outputTokens) > limits.reservation ||
         limits.reservation > limits.perAnalysis) throw failure('La solicitud excede el límite de entrada o costo.',400);
     const finish = reserve ? await reserve() : reserveBudget(env.AUTOSPORTING_FINANCIAL_AI_BUDGET_DIR);
     let usage = null, status = 'uncertain', diagnostic;
@@ -80,7 +80,7 @@ export async function openAiAnalysis({ input, schema, env = process.env, transpo
             usage = { inputTokens:tokens.input_tokens,outputTokens:tokens.output_tokens,
                 estimatedUsd:estimatedUsd(tokens.input_tokens,tokens.output_tokens) };
         }
-        if (!usage || usage.inputTokens > limits.input || usage.outputTokens > limits.output) throw new Error('Uso fuera de límites');
+        if (!usage || usage.inputTokens > limits.input || usage.outputTokens > outputTokens) throw new Error('Uso fuera de límites');
         status = 'rejected';
         if (data.status !== 'completed' || data.model !== model) throw new Error('Respuesta incompleta o modelo inesperado');
         const blocks = (data.output ?? []).flatMap(item => item.type === 'message' ? item.content : []);
@@ -104,8 +104,10 @@ export async function openAiAnalysis({ input, schema, env = process.env, transpo
             diagnostic = { category: 'transport' };
             throw failure('No se pudo establecer la conexión con OpenAI. El cierre sigue disponible.',502);
         }
-        throw failure(error.name === 'TimeoutError' || error.name === 'AbortError' ?
+        const providerFailure = ['Uso fuera de límites', 'Respuesta incompleta o modelo inesperado', 'Salida inesperada']
+            .find(message => error.message === message) || (error instanceof SyntaxError ? 'JSON inválido' : null);
+        throw Object.assign(failure(error.name === 'TimeoutError' || error.name === 'AbortError' ?
             'El proveedor excedió el tiempo de espera. El cierre sigue disponible.' :
-            'No fue posible verificar la respuesta del proveedor. El cierre sigue disponible.',502);
+            'No fue posible verificar la respuesta del proveedor. El cierre sigue disponible.',502), { providerFailure });
     } finally { await finish(usage,status,diagnostic); }
 }

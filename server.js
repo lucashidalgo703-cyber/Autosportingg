@@ -1,3 +1,4 @@
+import { getFixedExpensesForPeriod, createFixedExpense, updateFixedExpenseMonthlyInstance, updateMasterFixedExpense, deleteFixedExpense } from './src/services/fixedExpenseService.js';
 import { completeSaleAtomic, getSaleVehicleOptions, changeSaleVehicleAtomic } from './src/services/saleCompletionService.js';
 import { createReservationAtomic, updateReservationAtomic } from './src/services/reservationCreationService.js';
 import { enforceSellerAccess, sellerScope, sellerVehicleDto } from './src/services/sellerAccessService.js';
@@ -5,9 +6,11 @@ import { operationalSales, operationalSale, updateOperationalSale } from './src/
 import { recordCrmCollection, payInstallmentAtomic } from './src/services/collectionRecordingService.js';
 import CollectionRecordingOperation from './src/models/CollectionRecordingOperation.js';
 import BuyerPaymentProof from './src/models/BuyerPaymentProof.js';
-import { isGestoriaCollection, remainingAppliedDeposit } from './src/utils/collectionDestination.js';
+import { isGestoriaCollection, saleDepositSummary } from './src/utils/collectionDestination.js';
 import { computeCommissionAmount, computeSaleProfit, validateCommissionPercent, parseDecimal, roundMoney } from './src/utils/saleCommercial.js';
 import { resolveCarImageUpdate } from './src/utils/carImageOrder.js';
+import { getStockPublication, getStockPublicationCar, stockPublicationDto, updateStockImages, updateStockPublication, getCatalogOrder, updateCatalogOrder } from './src/services/stockPublicationService.js';
+import { publicCatalogQuery, PUBLIC_CATALOG_SORT } from './src/utils/catalogVisibility.js';
 import { buildTradeInChain, validateTradeInLink, resolveOriginForCar } from './src/services/tradeInChainService.js';
 import AnalyticsEvent from './src/models/AnalyticsEvent.js';
 import CustomerVehicle from './src/models/CustomerVehicle.js';
@@ -88,7 +91,7 @@ import { getDolarBlueRate, setManualDolarBlueRate, getDolarBlueHistoricalSeries,
 import { registerPurchaseAnalyzer } from './src/routes/purchaseAnalyzerRoutes.js';
 import * as treasuryStrategicService from './src/services/treasuryStrategicService.js';
 import OfflineSyncOperation from './src/models/OfflineSyncOperation.js';
-import { hasPermission, isSalesRole, PERMISSIONS, ROLES } from './src/utils/adminPermissions.js';
+import { hasPermission, isSalesRole, canManageStockMedia, canPublishStock, PERMISSIONS, ROLES } from './src/utils/adminPermissions.js';
 import { CloudinaryStorage } from 'multer-storage-cloudinary';
 import jwt from 'jsonwebtoken';
 import speakeasy from 'speakeasy';
@@ -111,14 +114,22 @@ import { createStockNegotiationRouter } from './src/routes/stockNegotiationRoute
 import { createVehicleInvoiceRouter, createVehicleInvoiceFileRouter } from './src/routes/vehicleInvoiceRoutes.js';
 import { createFinancialPilotRouter } from './src/routes/financialPilotRoutes.js';
 import { createCapitalHistoryRouter, capitalHistoryCronHandler } from './src/routes/capitalHistoryRoutes.js';
+import { createAtlasPublicationRouter, atlasPublicationCron } from './src/routes/atlasPublicationRoutes.js';
+import { createAtlasFinancialPlanningRouter } from './src/routes/atlasFinancialPlanningRoutes.js';
+import { createInternalProcedureRouter } from './src/routes/internalProcedureRoutes.js';
 import { createAcademyRouter } from './src/routes/academyRoutes.js';
 import { createProfitabilityRouter } from './src/routes/profitabilityRoutes.js';
 import { createStockRotationRouter } from './src/routes/stockRotationRoutes.js';
+import { createIssueReportRouter } from './src/routes/issueReportRoutes.js';
+import { getIssueReportNotifications } from './src/services/issueReportNotificationService.js';
 import { preserveRecordedCarFields } from './src/utils/preserveRecordedCarFields.js';
-import { stockCurrency } from './src/utils/inventoryStock.js';
+import { isAvailableStock, stockCurrency } from './src/utils/inventoryStock.js';
 import { isManagedLinkedExpense, mutateLinkedExpense, annulLinkedExpenseBatch } from './src/services/linkedExpenseMutationService.js';
 
 const app = express();
+const isFixedExpenseMovement = transaction => String(transaction.idempotencyKey || '').startsWith('fixed-expense:')
+    || String(transaction.notes || '').includes('[GASTO_FIJO:');
+const fixedExpenseMutationMessage = 'Este movimiento corresponde a un gasto fijo. Cambiá su estado desde Finanzas > Gastos Fijos para conservar el historial y los saldos.';
 const PORT = process.env.PORT || 3001;
 const JWT_SECRET = process.env.JWT_SECRET?.trim();
 
@@ -477,14 +488,138 @@ const requireAnyPermission = (permissions, allowedRoles = [ROLES.OWNER, ROLES.AD
 // Routes
 app.use('/api/admin/quick-expenses', createQuickExpenseRouter({ authenticate: authenticateToken }));
 app.use('/api/admin/buyer-portal', createAdminBuyerPortalRouter({ authenticate: authenticateToken }));
+// --- STOCK CHECKLIST (Equipamiento: Manual, Duplicado, Cricket, Llave de rueda, Service al día) ---
+
+app.get('/api/admin/stock/checklist', authenticateToken, async (req, res) => {
+    try {
+        const user = req.user;
+        const userRole = String(user?.role || '').toLowerCase();
+        const canAccess = ['owner', 'admin', 'ventas', 'administrativo', 'gestoria_contabilidad'].includes(userRole) ||
+            Boolean(user?.id || user?._id || user?.userId) ||
+            hasPermission(user, PERMISSIONS.STOCK_READ) ||
+            hasPermission(user, PERMISSIONS.STOCK_NEGOTIATION_READ) ||
+            hasPermission(user, PERMISSIONS.STOCK_SUBMIT);
+
+        if (!canAccess) {
+            return res.status(403).json({ message: 'No tenés permisos para consultar el checklist de stock.' });
+        }
+
+        await connectDB();
+        const cars = (await Car.find({ sold: { $ne: true } })
+            .select('_id brand name model version year plateOrVin km color status sold coverImage images hasManuals hasDuplicateKeys hasCricket hasWheelWrench hasOfficialServices checklistPhotos createdAt')
+            .sort({ status: 1, brand: 1, name: 1 })
+            .lean()).filter(isAvailableStock);
+
+        res.json({ ok: true, cars });
+    } catch (error) {
+        console.error('GET /api/admin/stock/checklist error:', error);
+        res.status(500).json({ ok: false, message: error.message });
+    }
+});
+
+app.patch('/api/admin/stock/checklist/:id', authenticateToken, async (req, res) => {
+    try {
+        const user = req.user;
+        const userRole = String(user?.role || '').toLowerCase();
+        const canAccess = ['owner', 'admin', 'ventas', 'administrativo', 'gestoria_contabilidad'].includes(userRole) ||
+            Boolean(user?.id || user?._id || user?.userId) ||
+            hasPermission(user, PERMISSIONS.STOCK_WRITE) ||
+            hasPermission(user, PERMISSIONS.STOCK_SUBMIT) ||
+            hasPermission(user, PERMISSIONS.STOCK_NEGOTIATION_READ);
+
+        if (!canAccess) {
+            return res.status(403).json({ message: 'No tenés permisos para modificar el checklist de equipamiento.' });
+        }
+
+        await connectDB();
+        const car = await Car.findById(req.params.id);
+        if (!car) {
+            return res.status(404).json({ ok: false, message: 'Vehículo no encontrado.' });
+        }
+
+        const normalizeVal = (val) => {
+            if (val === undefined || val === null) return undefined;
+            const str = String(val).trim();
+            if (str.toLowerCase() === 'si' || str.toLowerCase() === 'sí') return 'Sí';
+            if (str.toLowerCase() === 'no') return 'No';
+            if (str.toLowerCase() === 'parcial') return 'Parcial';
+            return str;
+        };
+
+        const updates = {};
+        if (req.body.hasManuals !== undefined) {
+            car.hasManuals = normalizeVal(req.body.hasManuals);
+            updates.hasManuals = car.hasManuals;
+        }
+        if (req.body.hasDuplicateKeys !== undefined) {
+            car.hasDuplicateKeys = normalizeVal(req.body.hasDuplicateKeys);
+            updates.hasDuplicateKeys = car.hasDuplicateKeys;
+        }
+        if (req.body.hasCricket !== undefined) {
+            car.hasCricket = normalizeVal(req.body.hasCricket);
+            updates.hasCricket = car.hasCricket;
+        }
+        if (req.body.hasWheelWrench !== undefined) {
+            car.hasWheelWrench = normalizeVal(req.body.hasWheelWrench);
+            updates.hasWheelWrench = car.hasWheelWrench;
+        }
+        if (req.body.hasOfficialServices !== undefined) {
+            car.hasOfficialServices = normalizeVal(req.body.hasOfficialServices);
+            updates.hasOfficialServices = car.hasOfficialServices;
+        }
+        if (req.body.checklistPhotos && typeof req.body.checklistPhotos === 'object') {
+            if (!car.checklistPhotos) car.checklistPhotos = {};
+            const photoKeys = ['manuals', 'duplicateKeys', 'cricket', 'wheelWrench', 'officialServices'];
+            for (const pKey of photoKeys) {
+                if (req.body.checklistPhotos[pKey] !== undefined) {
+                    car.checklistPhotos[pKey] = String(req.body.checklistPhotos[pKey] || '').trim();
+                    updates[`checklistPhotos.${pKey}`] = car.checklistPhotos[pKey];
+                }
+            }
+        }
+
+        const userName = user?.name || user?.username || user?.email || 'Lucas';
+        if (!car.auditLog) car.auditLog = [];
+        car.auditLog.push({
+            action: 'CHECKLIST_EQUIPAMIENTO',
+            field: 'equipamiento',
+            details: `Checklist de equipamiento actualizado por ${userName}: ${JSON.stringify(updates)}`,
+            user: userName,
+            source: 'CRM_STOCK_CHECKLIST'
+        });
+
+        await car.save();
+
+        res.json({
+            ok: true,
+            car: {
+                _id: car._id,
+                hasManuals: car.hasManuals,
+                hasDuplicateKeys: car.hasDuplicateKeys,
+                hasCricket: car.hasCricket,
+                hasWheelWrench: car.hasWheelWrench,
+                hasOfficialServices: car.hasOfficialServices,
+                checklistPhotos: car.checklistPhotos || {}
+            }
+        });
+    } catch (error) {
+        console.error('PATCH /api/admin/stock/checklist/:id error:', error);
+        res.status(500).json({ ok: false, message: error.message });
+    }
+});
+
 app.use('/api/admin/stock/negotiation', createStockNegotiationRouter({ authenticate: authenticateToken }));
 app.use('/api/admin/vehicle-invoices', createVehicleInvoiceRouter({ authenticate: authenticateToken }));
 app.use('/api/vehicle-invoice-files', createVehicleInvoiceFileRouter());
 app.use('/api/admin/autosporting-ai', createFinancialPilotRouter({ authenticate: authenticateToken }));
 app.use('/api/admin/capital-history', createCapitalHistoryRouter({ authenticate: authenticateToken }));
+app.use('/api/admin/publication-quality', createAtlasPublicationRouter({ authenticate: authenticateToken }));
+app.get('/api/internal/jobs/publication-quality', atlasPublicationCron);
+app.use('/api/admin/academy/procedures', createInternalProcedureRouter({ authenticate: authenticateToken }));
 app.use('/api/admin/academy', createAcademyRouter({ authenticate: authenticateToken }));
 app.use('/api/admin/profitability', createProfitabilityRouter({ authenticate: authenticateToken }));
 app.use('/api/admin/stock/rotation', createStockRotationRouter({ authenticate: authenticateToken }));
+app.use('/api/admin/issue-reports', createIssueReportRouter({ authenticate: authenticateToken }));
 app.get('/api/internal/jobs/capital-history', capitalHistoryCronHandler);
 app.post('/api/internal/jobs/capital-history', capitalHistoryCronHandler);
 app.use('/api/buyer-portal', createBuyerPortalRouter());
@@ -712,6 +847,9 @@ app.post('/api/admin/users', authenticateToken, requirePermission(PERMISSIONS.US
 
         if (role && !Object.values(ROLES).includes(role)) return res.status(400).json({ message: 'Rol no válido.' });
         if (permissions && (!Array.isArray(permissions) || permissions.some(permission => !Object.values(PERMISSIONS).includes(permission)))) return res.status(400).json({ message: 'Permisos no válidos.' });
+        if (req.user.role !== 'owner' && permissions?.includes(PERMISSIONS.PUBLICATION_CONTENT_CORRECT)) {
+            return res.status(403).json({ message: 'Sólo el propietario puede autorizar correcciones de contenido.' });
+        }
         if (role === ROLES.OWNER && req.user.role !== ROLES.OWNER) return res.status(403).json({ message: 'Sólo el titular puede asignar el rol Owner.' });
         if (typeof name !== 'string' || !name.trim() || typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || typeof password !== 'string' || password.length < 8) {
             return res.status(400).json({ message: 'Completá nombre, email válido y contraseña de al menos 8 caracteres.' });
@@ -759,6 +897,10 @@ app.patch('/api/admin/users/:id', authenticateToken, requirePermission(PERMISSIO
         if (!userToUpdate) return res.status(404).json({ message: 'Usuario no encontrado' });
         if (role && !Object.values(ROLES).includes(role)) return res.status(400).json({ message: 'Rol no válido.' });
         if (permissions && (!Array.isArray(permissions) || permissions.some(permission => !Object.values(PERMISSIONS).includes(permission)))) return res.status(400).json({ message: 'Permisos no válidos.' });
+        if (req.user.role !== 'owner' && permissions && permissions.includes(PERMISSIONS.PUBLICATION_CONTENT_CORRECT) !==
+            Boolean(userToUpdate.permissions?.includes(PERMISSIONS.PUBLICATION_CONTENT_CORRECT))) {
+            return res.status(403).json({ message: 'Sólo el propietario puede cambiar el permiso de corrección de contenido.' });
+        }
         if ((userToUpdate.role === ROLES.OWNER || role === ROLES.OWNER) && req.user.role !== ROLES.OWNER) return res.status(403).json({ message: 'Sólo el titular puede modificar una cuenta Owner o asignar ese rol.' });
         if (email !== undefined && (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))) return res.status(400).json({ message: 'Email no válido.' });
 
@@ -898,10 +1040,7 @@ app.get('/api/admin/audit-logs', authenticateToken, requirePermission(PERMISSION
     }
 });
 
-const publicCatalogQuery = () => ({
-    visibleEnWeb: { $ne: false },
-    status: { $nin: [/^vendido$/i, /^reservado$/i, /^pausado$/i, /^cancelado$/i, /^eliminado$/i] }
-});
+
 
 // GET public cars (Sanitized & Optimized)
 app.get('/api/public/cars', async (req, res) => {
@@ -914,7 +1053,7 @@ app.get('/api/public/cars', async (req, res) => {
         // We exclude specifically 'Vendido', 'Reservado', 'Pausado', 'Cancelado', 'Eliminado'
         const cars = await Car.find(publicCatalogQuery())
             .select('brand name year km price currency fuel fuelType transmission condition vehicleType type category status featured coverImage images imagePosition imagePositions')
-            .sort({ order: 1, createdAt: -1 })
+            .sort(PUBLIC_CATALOG_SORT)
             .lean();
         res.json(cars);
     } catch (error) {
@@ -928,11 +1067,7 @@ app.get('/api/public/cars/:id', async (req, res) => {
         await connectDB();
         // Ventana máxima de 30s en borde
         res.setHeader('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=60');
-        const car = await Car.findOne({
-            _id: req.params.id,
-            visibleEnWeb: { $ne: false },
-            status: { $nin: [/^vendido$/i, /^reservado$/i, /^pausado$/i, /^cancelado$/i, /^eliminado$/i] }
-        })
+        const car = await Car.findOne({ _id: req.params.id, ...publicCatalogQuery() })
             // A public catalogue detail must not inherit newly added CRM fields.
             // CarDetail uses description, specifications and gallery positions.
             .select('brand name model version year km price currency fuel fuelType transmission condition vehicleType type category status featured coverImage images imagePosition imagePositions description color equipment features doors seats traction motor power gearbox infoAuto.brandName infoAuto.modelName infoAuto.versionName infoAuto.year')
@@ -2262,88 +2397,28 @@ app.delete('/api/admin/cars/:id/docs/:docKey', authenticateToken, requirePermiss
         return res.status(500).json({ error: error.message });
     }
 });
-// Dedicated PUT endpoint for images
-app.put('/api/admin/cars/:id/images', authenticateToken, requirePermission(PERMISSIONS.STOCK_WRITE), upload.array('images', 20), async (req, res) => {
+// Photo and catalogue actions are independent of general inventory editing.
+const publicationEndpoint = callback => async (req, res) => {
+    try { await connectDB(); res.json(await callback(req)); }
+    catch (error) { res.status(error.status || 503).json({ message: error.status ? error.message : 'No se pudo guardar o consultar el catálogo. Reintentá.' }); }
+};
+app.get('/api/admin/stock/publication', authenticateToken, publicationEndpoint(req => getStockPublication(req.user, req.query)));
+app.get('/api/admin/stock/publication/order', authenticateToken, publicationEndpoint(req => getCatalogOrder(req.user)));
+app.patch('/api/admin/stock/publication/order', authenticateToken, publicationEndpoint(req => updateCatalogOrder(req.user, req.body)));
+app.get('/api/admin/stock/publication/:id', authenticateToken, publicationEndpoint(async req => stockPublicationDto(await getStockPublicationCar(req.user, req.params.id), req.user)));
+app.patch('/api/admin/cars/:id/publication', authenticateToken, publicationEndpoint(req => updateStockPublication(req.user, req.params.id, req.body)));
+const prepareStockImages = async (req, res, next) => {
     try {
-        const missingCloudinaryVars = ['CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET']
-            .filter((key) => !process.env[key]);
-
-        if (missingCloudinaryVars.length > 0) {
-            return res.status(500).json({
-                message: 'Cloudinary no esta configurado para subir imagenes.',
-                detail: `Faltan variables de entorno: ${missingCloudinaryVars.join(', ')}`
-            });
-        }
-
+        if (!canManageStockMedia(req.user)) return res.status(403).json({ message: 'No tenés permiso para modificar fotos.' });
         await connectDB();
-        const car = await Car.findById(req.params.id);
-        if (!car) return res.status(404).json({ error: 'Car not found' });
-
-        const newUploadedPaths = req.files ? req.files.map(file => file.path) : [];
-        let finalImages = [];
-        const { imageOrder } = req.body;
-
-        if (imageOrder) {
-            try {
-                const order = JSON.parse(imageOrder);
-                finalImages = order.map(item => {
-                    if (item && item.toString().startsWith('__new__')) {
-                        const indexStr = item.split('__new__')[1];
-                        const idx = parseInt(indexStr);
-                        return newUploadedPaths[idx];
-                    } else {
-                        return item;
-                    }
-                }).filter(img => img);
-            } catch (e) {
-                finalImages = [...(car.images || []), ...newUploadedPaths];
-            }
-        } else {
-            finalImages = [...(car.images || []), ...newUploadedPaths];
-        }
-
-        car.images = finalImages;
-        car.coverImage = finalImages.length > 0 ? finalImages[0] : '';
-        if (req.body.imagePositions) {
-            let parsed = req.body.imagePositions;
-            if (typeof parsed === 'string') {
-                try { parsed = JSON.parse(parsed); } catch (_) {}
-            }
-            if (Array.isArray(parsed)) {
-                car.imagePositions = parsed;
-                if (parsed[0]) car.imagePosition = parsed[0];
-                car.markModified('imagePositions');
-            }
-        }
-        if (req.body.imagePosition) {
-            car.imagePosition = req.body.imagePosition;
-            if (!Array.isArray(car.imagePositions) || car.imagePositions.length === 0) {
-                car.imagePositions = [req.body.imagePosition];
-                car.markModified('imagePositions');
-            }
-        }
-
-        const user = req.user ? (req.user.email || req.user.role) : 'System';
-        if (!car.auditLog) car.auditLog = [];
-        car.auditLog.push({
-            action: 'EDICION',
-            field: 'images',
-            user,
-            source: 'CRM_V2',
-            details: `Imágenes actualizadas. Total: ${finalImages.length}`
-        });
-
-        await car.save();
-        res.json({ success: true, images: finalImages, uploadedImages: newUploadedPaths });
-    } catch (err) {
-        console.error('PUT /api/admin/cars/:id/images error:', err);
-        const statusCode = err?.http_code || err?.statusCode || 500;
-        res.status(statusCode).json({
-            message: err?.message || 'Error al guardar imagenes del vehiculo',
-            detail: err?.name || err?.code || 'UPLOAD_ERROR'
-        });
-    }
-});
+        req.stockPublicationCar = await getStockPublicationCar(req.user, req.params.id, { imageEdit: true });
+        next();
+    } catch (error) { res.status(error.status || 503).json({ message: error.status ? error.message : 'No se pudo consultar el vehículo. Reintentá.' }); }
+};
+app.put('/api/admin/cars/:id/images', authenticateToken, prepareStockImages, upload.array('images', 20),
+    publicationEndpoint(req => updateStockImages(req.user, req.params.id, req.body, req.files || [], req.stockPublicationCar)));
+app.patch('/api/admin/cars/:id/images', authenticateToken, prepareStockImages,
+    publicationEndpoint(req => updateStockImages(req.user, req.params.id, req.body, [], req.stockPublicationCar)));
 
 // PATCH update car
 app.patch('/api/admin/cars/:id', authenticateToken, requirePermission(PERMISSIONS.STOCK_WRITE), upload.array('images', 20), async (req, res) => {
@@ -2562,6 +2637,10 @@ app.patch('/api/admin/cars/:id', authenticateToken, requirePermission(PERMISSION
             });
         }
 
+        if (typeof otherUpdates.visibleEnWeb === 'boolean' && otherUpdates.visibleEnWeb !== (car.visibleEnWeb !== false)) {
+            newAuditLogs.push({ action: 'VISIBILIDAD', field: 'visibleEnWeb', oldValue: car.visibleEnWeb !== false,
+                newValue: otherUpdates.visibleEnWeb, details: 'Visibilidad de la publicación actualizada.', user, source: 'CRM_V2' });
+        }
         if (otherUpdates.status !== undefined && otherUpdates.status !== oldStatus) {
             newAuditLogs.push({
                 action: 'ESTADO',
@@ -4487,6 +4566,7 @@ app.delete('/api/transactions/:id', authenticateToken, requirePermission(PERMISS
     try {
         const tx = await Transaction.findById(req.params.id);
         if (!tx) return res.status(404).json({ message: 'Transacción no encontrada' });
+        if (isFixedExpenseMovement(tx)) return res.status(409).json({ message: fixedExpenseMutationMessage });
         if (await CollectionRecordingOperation.exists({ transactionId: tx._id })) {
             return res.json(await treasuryStrategicService.annulCollectionAndReverse(tx._id, { user: req.user?.username || 'Admin' }));
         }
@@ -4926,12 +5006,11 @@ async function buildPopulatedSaleResponse(saleId, reqUser) {
         module: 'crm_v2'
     }).lean();
 
-    let netoCobrado = 0;
-    let depositApplied = 0;
-    if (sale.depositAppliedCurrency === sale.saleCurrency && sale.depositAppliedAmount) {
-        depositApplied = sale.depositAppliedAmount;
-        netoCobrado += remainingAppliedDeposit(sale, transactions);
-    }
+    const depositSummary = saleDepositSummary(sale, transactions);
+    const depositApplied = depositSummary.appliedDeposit;
+    // Retain known collections for historical records with no rate; their pending
+    // balance remains unknown until the missing conversion is recorded.
+    let netoCobrado = (depositSummary.remainingAppliedDeposit ?? 0) + (depositSummary.foreignDepositCollections ?? 0);
 
     transactions.forEach(tx => {
         if (tx.currency === sale.saleCurrency && !isGestoriaCollection(tx)) {
@@ -4942,7 +5021,7 @@ async function buildPopulatedSaleResponse(saleId, reqUser) {
 
     const tradeInValue = sale.tradeInTotalAmount || 0;
     const totalToCollect = Math.max(0, sale.salePrice - tradeInValue);
-    const pendingBalance = totalToCollect - netoCobrado;
+    const pendingBalance = depositSummary.missingExchangeRate ? null : roundMoney(totalToCollect - netoCobrado);
 
     let collectionStatus = 'sin_cobro';
     if (netoCobrado >= totalToCollect) {
@@ -4954,6 +5033,7 @@ async function buildPopulatedSaleResponse(saleId, reqUser) {
     if (totalToCollect === 0 && netoCobrado === 0) {
         collectionStatus = 'cobrada';
     }
+    if (depositSummary.missingExchangeRate) collectionStatus = 'cotizacion_pendiente';
 
     const saleObj = sale.toObject();
     saleObj.finance = {
@@ -4961,6 +5041,7 @@ async function buildPopulatedSaleResponse(saleId, reqUser) {
         pendingBalance,
         collectionStatus,
         depositApplied,
+        missingExchangeRate: depositSummary.missingExchangeRate,
         tradeInValue,
         totalToCollect
     };
@@ -5091,13 +5172,9 @@ app.get('/api/admin/sales', authenticateToken, requirePermission(PERMISSIONS.VEN
 
         const salesWithFinance = sales.map(sale => {
             const saleTxs = txsBySale[String(sale._id)] || [];
-            let netoCobrado = 0;
-
-            let depositApplied = 0;
-            if (sale.depositAppliedCurrency === sale.saleCurrency && sale.depositAppliedAmount) {
-                depositApplied = sale.depositAppliedAmount;
-                netoCobrado += remainingAppliedDeposit(sale, saleTxs);
-            }
+            const depositSummary = saleDepositSummary(sale, saleTxs);
+            const depositApplied = depositSummary.appliedDeposit;
+            let netoCobrado = (depositSummary.remainingAppliedDeposit ?? 0) + (depositSummary.foreignDepositCollections ?? 0);
 
             saleTxs.forEach(tx => {
                 if (tx.currency === sale.saleCurrency && !isGestoriaCollection(tx)) {
@@ -5108,7 +5185,7 @@ app.get('/api/admin/sales', authenticateToken, requirePermission(PERMISSIONS.VEN
 
             const tradeInValue = sale.tradeInTotalAmount || 0;
             const totalToCollect = Math.max(0, sale.salePrice - tradeInValue);
-            const pendingBalance = totalToCollect - netoCobrado;
+            const pendingBalance = depositSummary.missingExchangeRate ? null : roundMoney(totalToCollect - netoCobrado);
 
             let collectionStatus = 'sin_cobro';
             if (netoCobrado >= totalToCollect) {
@@ -5120,12 +5197,14 @@ app.get('/api/admin/sales', authenticateToken, requirePermission(PERMISSIONS.VEN
             if (totalToCollect === 0 && netoCobrado === 0) {
                 collectionStatus = 'cobrada';
             }
+            if (depositSummary.missingExchangeRate) collectionStatus = 'cotizacion_pendiente';
 
             sale.finance = {
                 netoCobrado,
                 pendingBalance,
                 collectionStatus,
                 depositApplied,
+                missingExchangeRate: depositSummary.missingExchangeRate,
                 tradeInValue,
                 totalToCollect
             };
@@ -5902,11 +5981,47 @@ app.patch('/api/admin/sales/:id/cancel', authenticateToken, requirePermission(PE
     }
 });
 
+const invalidTradeIn = (message) => {
+    const error = new Error(message);
+    error.status = 400;
+    throw error;
+};
+
+const calculateSaleTradeInAmounts = (sale, tradeIns = sale.tradeIns || []) => {
+    const saleCurrency = sale.saleCurrency || 'ARS';
+    if (!['ARS', 'USD'].includes(saleCurrency)) invalidTradeIn('Elegí ARS o USD como moneda de la venta.');
+    const toSaleCurrency = (value, currency) => {
+        const amount = Number(value ?? 0);
+        if (!Number.isFinite(amount) || amount < 0) invalidTradeIn('Revisá los valores de toma y la seña aplicada.');
+        if (!['ARS', 'USD'].includes(currency)) invalidTradeIn('Elegí ARS o USD como moneda de las permutas y la seña.');
+        if (!amount || currency === saleCurrency) return amount;
+        const rate = Number(sale.exchangeRate);
+        if (!Number.isFinite(rate) || rate <= 0) {
+            invalidTradeIn('Registrá la cotización ARS por USD en condiciones comerciales para aplicar permutas o seña en otra moneda.');
+        }
+        const converted = currency === 'USD' ? amount * rate : amount / rate;
+        if (!Number.isFinite(converted)) invalidTradeIn('Revisá los valores de toma y la cotización de las permutas.');
+        return converted;
+    };
+    const rawTradeInTotal = tradeIns.reduce((sum, item) => sum + toSaleCurrency(item.estimatedValue, item.currency || 'ARS'), 0);
+    const appliedDeposit = toSaleCurrency(sale.depositAppliedAmount, sale.depositAppliedCurrency || saleCurrency);
+    const price = Number(sale.salePrice ?? 0);
+    if (!Number.isFinite(rawTradeInTotal) || !Number.isFinite(appliedDeposit) || !Number.isFinite(price) || price < 0) {
+        invalidTradeIn('Revisá el precio de venta, los valores de toma y la cotización de las permutas.');
+    }
+    const tradeInTotalAmount = roundMoney(rawTradeInTotal);
+    const balanceAfterTradeIn = roundMoney(price - appliedDeposit - tradeInTotalAmount);
+    if (!Number.isFinite(tradeInTotalAmount) || !Number.isFinite(balanceAfterTradeIn)) {
+        invalidTradeIn('Revisá los valores de toma y la cotización de las permutas.');
+    }
+    return { tradeInTotalAmount, balanceAfterTradeIn, appliedDeposit };
+};
+
 // PATCH update trade-ins for a sale
 app.patch('/api/admin/sales/:id/trade-ins', authenticateToken, requirePermission(PERMISSIONS.VENTAS_WRITE), async (req, res) => {
     try {
         await connectDB();
-        const { tradeIns, tradeInTotalAmount, balanceAfterTradeIn, paymentBreakdown } = req.body;
+        const { tradeIns, paymentBreakdown, exchangeRate } = req.body;
 
         const sale = await Sale.findById(req.params.id);
         if (!sale) return res.status(404).json({ error: 'Sale not found' });
@@ -5918,19 +6033,106 @@ app.patch('/api/admin/sales/:id/trade-ins', authenticateToken, requirePermission
             return res.status(400).json({ error: 'No se puede editar una venta anulada.' });
         }
 
-        sale.tradeIns = Array.isArray(tradeIns) ? tradeIns.map(normalizeTradeInVehicle).filter(Boolean) : [];
-        if (tradeInTotalAmount !== undefined) sale.tradeInTotalAmount = tradeInTotalAmount;
-        if (balanceAfterTradeIn !== undefined) sale.balanceAfterTradeIn = balanceAfterTradeIn;
+        if (!Array.isArray(tradeIns)) {
+            return res.status(400).json({ error: 'Enviá la lista de vehículos recibidos en permuta.' });
+        }
+
+        let nextExchangeRate = sale.exchangeRate;
+        if (exchangeRate !== undefined) {
+            const parsedRate = typeof exchangeRate === 'number' || typeof exchangeRate === 'string' ? parseDecimal(exchangeRate) : NaN;
+            const normalizedRate = roundMoney(parsedRate);
+            if (!Number.isFinite(parsedRate) || parsedRate <= 0 || !Number.isFinite(normalizedRate) || normalizedRate <= 0) {
+                invalidTradeIn('Ingresá una cotización ARS por USD mayor a cero para el dólar tomado.');
+            }
+            nextExchangeRate = normalizedRate;
+        }
+        const previousExchangeRate = sale.exchangeRate;
+        const valuationSnapshot = items => items.map(item => ({
+            brand: item.brand, model: item.model, year: item.year,
+            estimatedValue: item.estimatedValue, currency: item.currency
+        }));
+        const previousValuations = valuationSnapshot(sale.tradeIns);
+        const existingById = new Map(sale.tradeIns.map(item => [String(item._id), item.toObject()]));
+        const seenIds = new Set();
+        const nextTradeIns = tradeIns.map((item, index) => {
+            const label = `la permuta ${index + 1}`;
+            if (!item || typeof item !== 'object' || Array.isArray(item)) invalidTradeIn(`Revisá los datos de ${label}.`);
+            let existing;
+            if (item._id !== undefined) {
+                const id = String(item._id);
+                existing = existingById.get(id);
+                if (!existing || seenIds.has(id)) invalidTradeIn(`La identificación de ${label} no corresponde a esta venta o está repetida.`);
+                seenIds.add(id);
+            }
+            const source = { ...existing, ...item };
+            const brand = typeof source.brand === 'string' ? source.brand.trim() : '';
+            const model = typeof source.model === 'string' ? source.model.trim() : '';
+            const year = Number(source.year);
+            if (!brand || !model || !Number.isInteger(year) || year < 1900 || year > new Date().getFullYear() + 2) {
+                invalidTradeIn(`Completá marca, modelo y año válido de ${label}.`);
+            }
+            const estimatedValue = Number(source.estimatedValue);
+            if (source.estimatedValue === '' || source.estimatedValue === null || source.estimatedValue === undefined || !Number.isFinite(estimatedValue) || estimatedValue < 0) {
+                invalidTradeIn(`Ingresá un valor de toma válido para ${label}.`);
+            }
+            const currency = source.currency || 'ARS';
+            if (!['ARS', 'USD'].includes(currency)) invalidTradeIn(`Elegí ARS o USD como moneda de ${label}.`);
+            for (const [key, name] of [['mileage', 'kilometraje'], ['debtAmount', 'importe de deuda']]) {
+                if (source[key] !== undefined && source[key] !== null && source[key] !== '' && (!Number.isFinite(Number(source[key])) || Number(source[key]) < 0)) {
+                    invalidTradeIn(`Ingresá un ${name} válido para ${label}.`);
+                }
+            }
+            const normalized = normalizeTradeInVehicle({ ...source, brand, model, year, estimatedValue, currency });
+            // Keep the identity used by buyer documents and stock links, including metadata
+            // omitted by the compact commercial editor.
+            for (const key of ['color', 'vin', 'engineNumber', 'ownerName', 'ownerDni']) {
+                if (source[key] !== undefined) normalized[key] = source[key];
+            }
+            if (existing) {
+                for (const key of ['_id', 'linkedStockCarId', 'enteredStockAt', 'receivedAt', 'receivedBy']) {
+                    if (existing[key] !== undefined) normalized[key] = existing[key];
+                    else delete normalized[key];
+                }
+                if (existing.linkedStockCarId) normalized.shouldEnterStock = existing.shouldEnterStock;
+            } else {
+                delete normalized.linkedStockCarId;
+                delete normalized.enteredStockAt;
+                normalized.receivedAt = new Date();
+                normalized.receivedBy = user;
+            }
+            return normalized;
+        });
+        const { tradeInTotalAmount, balanceAfterTradeIn } = calculateSaleTradeInAmounts({ ...sale.toObject(), exchangeRate: nextExchangeRate }, nextTradeIns);
+        sale.tradeIns = nextTradeIns;
+        sale.exchangeRate = nextExchangeRate;
+        sale.tradeInTotalAmount = tradeInTotalAmount;
+        sale.balanceAfterTradeIn = balanceAfterTradeIn;
         if (paymentBreakdown !== undefined) sale.paymentBreakdown = paymentBreakdown;
+        sale.updatedBy = user;
 
         if (!sale.saleAuditLog) sale.saleAuditLog = [];
+        if (nextExchangeRate !== previousExchangeRate) {
+            sale.saleAuditLog.push({
+                action: 'COTIZACION_ACTUALIZADA', field: 'exchangeRate',
+                oldValue: previousExchangeRate ?? null, newValue: nextExchangeRate,
+                details: `Dólar tomado para las permutas: 1 USD = ${nextExchangeRate} ARS.`,
+                user, source: 'CRM_V2'
+            });
+        }
         sale.saleAuditLog.push({
             action: 'VEHICULOS_RECIBIDOS_ACTUALIZADOS',
             field: 'tradeIns',
+            oldValue: { tradeIns: previousValuations, exchangeRate: previousExchangeRate ?? null },
+            newValue: { tradeIns: valuationSnapshot(nextTradeIns), exchangeRate: nextExchangeRate ?? null, tradeInTotalAmount, currency: sale.saleCurrency },
             details: `Se actualizaron los veh├¡culos recibidos en parte de pago. Valor total tomado: ${tradeInTotalAmount}`,
             user: user,
             source: 'CRM_V2'
         });
+
+        // Persist the rate, original valuations, converted total and embedded audit in
+        // one document write, after validating every vehicle and monetary field.
+        await sale.validate();
+        await sale.save();
 
         await logAudit({
             req,
@@ -5940,16 +6142,15 @@ app.patch('/api/admin/sales/:id/trade-ins', authenticateToken, requirePermission
             entityId: sale._id,
             entityLabel: 'Venta',
             description: `Se actualizaron los veh├¡culos en parte de pago de la venta ${sale._id}.`,
-            metadata: { tradeInTotalAmount, count: tradeIns?.length || 0 }
+            metadata: { tradeInTotalAmount, currency: sale.saleCurrency, exchangeRate: nextExchangeRate ?? null,
+                tradeIns: valuationSnapshot(nextTradeIns), count: tradeIns.length }
         });
-
-        await sale.save();
 
         const populatedSale = await buildPopulatedSaleResponse(sale._id, req.user);
         res.json(populatedSale);
     } catch (error) {
         console.error('Error updating trade-ins:', error);
-        res.status(500).json({ error: error.message });
+        res.status(error.status || (error.name === 'ValidationError' || error.name === 'CastError' ? 400 : 500)).json({ error: error.message });
     }
 });
 
@@ -6115,8 +6316,36 @@ app.patch('/api/admin/sales/:id', authenticateToken, requirePermission(PERMISSIO
             return res.status(409).json({ message: 'Una venta anulada no puede reactivarse. Creá una nueva operación para volver a validar la unidad.', code: 'SALE_CANCELLED' });
         }
 
+        const tradeInTermKeys = ['salePrice', 'saleCurrency', 'exchangeRate', 'depositAppliedAmount', 'depositAppliedCurrency'];
+        const previousTradeInTerms = Object.fromEntries(tradeInTermKeys.map(key => [key, sale[key]]));
+        const candidateTradeInTerms = {
+            ...sale.toObject(),
+            ...(salePrice !== undefined && { salePrice: Number(salePrice) }),
+            ...(saleCurrency !== undefined && { saleCurrency }),
+            ...(depositAppliedAmount !== undefined && { depositAppliedAmount: Number(depositAppliedAmount) }),
+            ...(depositAppliedCurrency !== undefined && { depositAppliedCurrency }),
+            ...(exchangeRate !== undefined && { exchangeRate: exchangeRate === '' || exchangeRate === null ? undefined : roundMoney(parseDecimal(exchangeRate)) })
+        };
+        const tradeInTermsChanged = terms => tradeInTermKeys.some(key => (terms[key] ?? null) !== (previousTradeInTerms[key] ?? null));
+        // Validate future currencies and exchange rate before assignments, audit writes or
+        // installment synchronization. The financing branch resolves the final price below.
+        const validatedTradeInAmounts = tradeInTermsChanged(candidateTradeInTerms) || financingDetails?.hasFinancing
+            ? calculateSaleTradeInAmounts(candidateTradeInTerms)
+            : null;
         const wasFinanced = Boolean(sale.financingDetails?.hasFinancing) || String(sale.paymentMethod || '').toLowerCase() === 'financiado';
         let hasChanges = false;
+        const updateTradeInAmounts = () => {
+            if (!tradeInTermsChanged(sale)) return;
+            const amounts = validatedTradeInAmounts || calculateSaleTradeInAmounts(sale);
+            const finalPrice = Number(sale.salePrice);
+            const balance = roundMoney(finalPrice - amounts.appliedDeposit - amounts.tradeInTotalAmount);
+            if (!Number.isFinite(finalPrice) || finalPrice < 0 || !Number.isFinite(balance)) {
+                invalidTradeIn('Revisá el precio final de la operación y los valores aplicados.');
+            }
+            sale.tradeInTotalAmount = amounts.tradeInTotalAmount;
+            sale.balanceAfterTradeIn = balance;
+            hasChanges = true;
+        };
 
         if (exchangeRate !== undefined) {
             const parsedRate = exchangeRate === '' || exchangeRate === null ? undefined : parseDecimal(exchangeRate);
@@ -6365,6 +6594,7 @@ app.patch('/api/admin/sales/:id', authenticateToken, requirePermission(PERMISSIO
                 // Actualizar precio de venta al total de la operación y plazo
                 sale.salePrice = totalOperationPrice;
                 sale.installmentsCount = planActive ? installmentsCount : 0;
+                updateTradeInAmounts();
 
                 sale.saleAuditLog.push({
                     action: 'FINANCIACION_ACTUALIZADA',
@@ -6452,6 +6682,8 @@ app.patch('/api/admin/sales/:id', authenticateToken, requirePermission(PERMISSIO
                 hasChanges = true;
             }
         }
+
+        updateTradeInAmounts();
 
         // ===== COMISIÓN (después de resolver precio y financiación) =====
         {
@@ -7221,6 +7453,9 @@ app.post('/api/admin/transactions/bulk-annul', authenticateToken, requirePermiss
             return res.status(400).json({ message: 'No se proporcionaron IDs' });
         }
 
+        const selectedTransactions = await Transaction.find({ _id: { $in: ids }, module: 'crm_v2' }).select('idempotencyKey notes');
+        if (selectedTransactions.some(isFixedExpenseMovement)) return res.status(409).json({ message: fixedExpenseMutationMessage });
+
         try {
             const linkedResult = await annulLinkedExpenseBatch({ ids, user: req.user, req });
             if (linkedResult) return res.json(linkedResult);
@@ -7277,6 +7512,7 @@ app.delete('/api/admin/transactions/:id', authenticateToken, requirePermission(P
         await connectDB();
         const tx = await Transaction.findOne({ _id: req.params.id, module: 'crm_v2' });
         if (!tx) return res.status(404).json({ message: 'Transacción no encontrada' });
+        if (isFixedExpenseMovement(tx)) return res.status(409).json({ message: fixedExpenseMutationMessage });
         if (await CollectionRecordingOperation.exists({ transactionId: tx._id })) {
             return res.json(await treasuryStrategicService.annulCollectionAndReverse(tx._id, { user: req.user?.username || 'Admin' }));
         }
@@ -7621,6 +7857,7 @@ app.patch('/api/admin/transactions/:id', authenticateToken, requirePermission(PE
 
         const tx = await Transaction.findOne({ _id: req.params.id, module: 'crm_v2' });
         if (!tx) return res.status(404).json({ message: 'Transaction not found' });
+        if (isFixedExpenseMovement(tx)) return res.status(409).json({ message: fixedExpenseMutationMessage });
         if (await CollectionRecordingOperation.exists({ transactionId: tx._id }) || await BuyerPaymentProof.exists({ transactionId: tx._id })) {
             const same = (a, b, field) => {
                 if (field === 'type') return String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
@@ -8635,7 +8872,7 @@ app.patch('/api/admin/installments/:id', authenticateToken, requirePermission(PE
         if (!installment) return res.status(404).json({ message: 'Installment not found' });
 
         let hasChanges = false;
-        const allowedUpdates = ['dueDate', 'amount', 'currency', 'status', 'notes', 'customerName', 'customerPhone', 'concept', 'paymentMethod', 'paidAmount', 'paymentDate'];
+        const allowedUpdates = ['dueDate', 'amount', 'currency', 'status', 'notes', 'customerName', 'customerPhone', 'concept', 'paymentMethod', 'paidAmount', 'paymentDate', 'monthlyPlanCollected'];
         let actionStr = 'CUOTA_EDITADA';
 
         allowedUpdates.forEach(field => {
@@ -8645,8 +8882,17 @@ app.patch('/api/admin/installments/:id', authenticateToken, requirePermission(PE
                 hasChanges = true;
 
                 if (field === 'status') {
-                    if (updates[field] === 'pagada_manual') actionStr = 'CUOTA_MARCADA_PAGADA_MANUAL';
+                    if (updates[field] === 'pagada_manual' || updates[field] === 'pagada') {
+                        actionStr = 'CUOTA_MARCADA_PAGADA_MANUAL';
+                        installment.monthlyPlanCollected = true;
+                    }
                     if (updates[field] === 'anulada') actionStr = 'CUOTA_ANULADA';
+                    if (updates[field] === 'pendiente') {
+                        actionStr = 'CUOTA_MARCADA_PENDIENTE';
+                        installment.paymentDate = undefined;
+                        installment.paidAmount = 0;
+                        installment.monthlyPlanCollected = false;
+                    }
                 }
             }
         });
@@ -9042,11 +9288,11 @@ app.get('/api/admin/crm-tasks', authenticateToken, requirePermission(PERMISSIONS
     try {
         await connectDB();
         res.setHeader('Cache-Control', 'no-store, max-age=0');
-        const query = req.query.scope === 'my-space'
-            ? { assignedTo: req.user.id }
-            : canAdministerPersonalTasks(req.user) ? {} : {
-                $or: [{ description: { $not: mySpaceTaskMarker } }, { assignedTo: req.user.id }]
-            };
+        const query = req.query.scope === 'my-space' ? { assignedTo: req.user.id }
+            : req.user.role === 'owner' ? {}
+                : { $or: [{ source: { $ne: 'publication_quality' },
+                    ...(!canAdministerPersonalTasks(req.user) && { description: { $not: mySpaceTaskMarker } }) },
+                { assignedTo: req.user.id }] };
         const tasks = await CrmTask.find(query)
             .populate('clientId', 'firstName lastName fullName phone')
             .populate('vehicleId', 'brand name plate')
@@ -9073,6 +9319,9 @@ app.post('/api/admin/crm-tasks', authenticateToken, requirePermission(PERMISSION
         };
 
         const taskData = { ...req.body };
+        if (taskData.source === 'publication_quality' || Object.hasOwn(taskData, 'publication')) {
+            return res.status(403).json({ message: 'Usá Control de publicaciones.' });
+        }
         if (taskData.clientId) taskData.clientId = cleanObjectId(taskData.clientId);
         if (taskData.vehicleId) taskData.vehicleId = cleanObjectId(taskData.vehicleId);
         if (taskData.saleId) taskData.saleId = cleanObjectId(taskData.saleId);
@@ -9103,6 +9352,9 @@ app.patch('/api/admin/crm-tasks/:id', authenticateToken, requirePermission(PERMI
         const updateData = { ...req.body };
         const task = await CrmTask.findById(req.params.id);
         if (!task) return res.status(404).json({ message: 'Task not found' });
+        if (task.source === 'publication_quality' || updateData.source === 'publication_quality' || Object.hasOwn(updateData, 'publication')) {
+            return res.status(403).json({ message: 'Usá Control de publicaciones.' });
+        }
 
         const wasPersonal = isPersonalCrmTask(task.description);
         const becomesPersonal = isPersonalCrmTask(updateData.description === undefined ? task.description : updateData.description);
@@ -9243,7 +9495,9 @@ app.get('/api/admin/notifications', authenticateToken, async (req, res) => {
 
         // 2. TAREAS (CrmTasks)
         if (canReadTasks) {
-            const tasksQuery = { status: 'pendiente' };
+            const tasksQuery = { status: 'pendiente', ...(req.user.role === 'owner' ? {} : {
+                $or: [{ source: { $ne: 'publication_quality' } }, { assignedTo: req.user.id }]
+            }) };
             const tasks = await CrmTask.find(tasksQuery)
                 .select('title dueDate status assignedTo')
                 .lean();
@@ -9445,6 +9699,8 @@ app.get('/api/admin/notifications', authenticateToken, async (req, res) => {
             }
         }
 
+        rawNotifs.push(...await getIssueReportNotifications(req.user));
+
         // Generar notificationKey para cada una
         const notifications = rawNotifs.map(n => {
             const keyBase = `${n.module}_${n.type}_${n.entityId}_${n.dueDate ? new Date(n.dueDate).getTime() : 'nodate'}`;
@@ -9461,7 +9717,11 @@ app.get('/api/admin/notifications', authenticateToken, async (req, res) => {
         const finalNotifs = notifications.map(n => ({
             ...n,
             read: readKeys.has(n.id)
-        })).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 100);
+        })).sort((a, b) => {
+            const aNewReport = a.type === 'issue_report_created' && !a.read;
+            const bNewReport = b.type === 'issue_report_created' && !b.read;
+            return Number(bNewReport) - Number(aNewReport) || new Date(b.createdAt) - new Date(a.createdAt);
+        }).slice(0, 100);
 
         res.json(finalNotifs);
     } catch (error) {
@@ -11876,6 +12136,10 @@ const canEvaluatePurchase = user => user?.role === ROLES.OWNER || (
     user?.role === ROLES.ADMIN && Boolean(user.id || user.userId) &&
     (process.env.PURCHASE_ANALYZER_ADMIN_IDS || '').split(',').map(id => id.trim()).includes(String(user.id || user.userId))
 );
+app.use('/api/admin/tesoreria-estrategica/atlas', createAtlasFinancialPlanningRouter({
+    authenticate: authenticateToken,
+    unlockTreasury: verifyTreasuryStrategicAuth
+}));
 registerPurchaseAnalyzer(app, {
     authenticate: authenticateToken,
     unlockTreasury: verifyTreasuryStrategicAuth,
@@ -14015,6 +14279,68 @@ app.post('/api/admin/finance/recurrences/generate-month', authenticateToken, req
     }
 });
 
+
+// --- GASTOS FIJOS MENSUALES ---
+
+app.get('/api/admin/finance/fixed-expenses', authenticateToken, requirePermission(PERMISSIONS.FINANZAS_READ), async (req, res) => {
+    try {
+        await connectDB();
+        const data = await getFixedExpensesForPeriod(req.query.period);
+        res.json({ ok: true, ...data });
+    } catch (error) {
+        console.error('GET /api/admin/finance/fixed-expenses error:', error);
+        res.status(error.status || 500).json({ ok: false, message: error.message });
+    }
+});
+
+app.post('/api/admin/finance/fixed-expenses', authenticateToken, requirePermission(PERMISSIONS.FINANZAS_WRITE), async (req, res) => {
+    try {
+        await connectDB();
+        const user = req.user?.username || req.user?.email || 'User';
+        const expense = await createFixedExpense(req.body, user);
+        res.status(201).json({ ok: true, expense });
+    } catch (error) {
+        console.error('POST /api/admin/finance/fixed-expenses error:', error);
+        res.status(400).json({ ok: false, message: error.message });
+    }
+});
+
+app.patch('/api/admin/finance/fixed-expenses/:id/month', authenticateToken, requirePermission(PERMISSIONS.FINANZAS_WRITE), async (req, res) => {
+    try {
+        await connectDB();
+        const user = req.user?.username || req.user?.email || 'User';
+        const period = req.body.period;
+        const result = await updateFixedExpenseMonthlyInstance(req.params.id, period, req.body, user);
+        res.json({ ok: true, ...result });
+    } catch (error) {
+        console.error('PATCH /api/admin/finance/fixed-expenses/:id/month error:', error);
+        res.status(400).json({ ok: false, message: error.message });
+    }
+});
+
+app.put('/api/admin/finance/fixed-expenses/:id', authenticateToken, requirePermission(PERMISSIONS.FINANZAS_WRITE), async (req, res) => {
+    try {
+        await connectDB();
+        const user = req.user?.username || req.user?.email || 'User';
+        const rule = await updateMasterFixedExpense(req.params.id, req.body, user);
+        res.json({ ok: true, rule });
+    } catch (error) {
+        console.error('PUT /api/admin/finance/fixed-expenses/:id error:', error);
+        res.status(400).json({ ok: false, message: error.message });
+    }
+});
+
+app.delete('/api/admin/finance/fixed-expenses/:id', authenticateToken, requirePermission(PERMISSIONS.FINANZAS_WRITE), async (req, res) => {
+    try {
+        await connectDB();
+        const user = req.user?.username || req.user?.email || 'User';
+        const result = await deleteFixedExpense(req.params.id, user);
+        res.json(result);
+    } catch (error) {
+        console.error('DELETE /api/admin/finance/fixed-expenses/:id error:', error);
+        res.status(500).json({ ok: false, message: error.message });
+    }
+});
 
 // --- ARQUEOS Y CIERRE DE CAJA ---
 

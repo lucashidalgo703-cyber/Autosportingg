@@ -1,5 +1,6 @@
 "use client";
 import { useState, useMemo, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { Download, FileText, Plus, ExternalLink } from 'lucide-react';
 
 import CrmButton from '../../../components/crm/ui/CrmButton';
@@ -22,12 +23,14 @@ import toast from 'react-hot-toast';
 import CrmPagination from '../../../components/crm/ui/CrmPagination';
 import VehicleFlyerPdf from '../../../components/crm/stock/VehicleFlyerPdf';
 import { useAuth } from '../../../context/AuthContext';
-import { hasPermission, PERMISSIONS, canReadStockNegotiation, canReadCapitalHistory, isSalesRole } from '../../../utils/adminPermissions';
+import { hasPermission, PERMISSIONS, canReadStockNegotiation, canReadCapitalHistory, isSalesRole, canManageStockMedia, canPublishStock } from '../../../utils/adminPermissions';
 import { prepareVehicleImageOrder } from '../../../services/vehicleImageUpload';
 import AvailableInventoryValues from '../../../components/crm/stock/AvailableInventoryValues';
 import StockNegotiationPanel from '../../../components/crm/stock/StockNegotiationPanel';
 import StrategicRotationPanel from '../../../components/crm/stock/rotation/StrategicRotationPanel';
 import VehicleIntakeModal from '../../../components/crm/stock/VehicleIntakeModal';
+import StockChecklistPanel from '../../../components/crm/stock/StockChecklistPanel';
+import StockPublicationPanel from '../../../components/crm/stock/StockPublicationPanel';
 
 
 export default function AdminStockPage() {
@@ -40,15 +43,44 @@ export default function AdminStockPage() {
 
 function RestrictedStockPage({ user }) {
     const [intakeOpen, setIntakeOpen] = useState(false);
-    const [sellerTab, setSellerTab] = useState('prioridades'); // 'prioridades' | 'negotiation'
+    const [sellerTab, setSellerTab] = useState(() => {
+        if (typeof window !== 'undefined') {
+            const params = new URLSearchParams(window.location.search);
+            const tabParam = params.get('tab');
+            if (tabParam === 'negotiation' || tabParam === 'inventory') return 'negotiation';
+            if (tabParam === 'publication') return 'publication';
+            if (tabParam === 'prioridades') return 'prioridades';
+            if (tabParam === 'checklist' || tabParam === 'equipamiento') return 'checklist';
+        }
+        return 'checklist';
+    });
+
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const params = new URLSearchParams(window.location.search);
+        const tabParam = params.get('tab');
+        if (tabParam === 'negotiation' || tabParam === 'inventory') setSellerTab('negotiation');
+        else if (tabParam === 'publication') setSellerTab('publication');
+        else if (tabParam === 'prioridades') setSellerTab('prioridades');
+        else if (tabParam === 'checklist' || tabParam === 'equipamiento') setSellerTab('checklist');
+    }, []);
 
     return <div className="flex min-w-0 flex-col gap-6" data-seller-stock-negotiation>
         <CrmPageHeader 
             title="Stock" 
-            subtitle={sellerTab === 'prioridades' ? 'Prioridades comerciales y directivas de stock autorizadas.' : 'Negociación de contado de las unidades disponibles.'} 
+            subtitle={sellerTab === 'publication' ? 'Fotos y publicación de los vehículos en el catálogo.' : sellerTab === 'checklist' ? 'Control de equipamiento, duplicados, manuales y services de cada unidad.' : sellerTab === 'prioridades' ? 'Prioridades comerciales y directivas de stock autorizadas.' : 'Negociación de contado de las unidades disponibles.'}
             actions={hasPermission(user, PERMISSIONS.STOCK_SUBMIT) && <CrmButton type="button" onClick={() => setIntakeOpen(true)}><Plus size={16}/> Solicitar alta de vehículo</CrmButton>}
         />
-        <div className="flex gap-4 border-b border-crm-border pb-2">
+        <div className="flex flex-wrap gap-4 border-b border-crm-border pb-2">
+            <button
+                type="button"
+                onClick={() => setSellerTab('checklist')}
+                className={`text-xs font-black uppercase tracking-wider pb-2 border-b-2 transition-all ${
+                    sellerTab === 'checklist' ? 'border-purple-500 text-purple-300' : 'border-transparent text-crm-fg-muted hover:text-white'
+                }`}
+            >
+                Equipamiento / Checklist
+            </button>
             <button
                 type="button"
                 onClick={() => setSellerTab('prioridades')}
@@ -69,14 +101,18 @@ function RestrictedStockPage({ user }) {
                     Negociación de Contado
                 </button>
             )}
+            {(canManageStockMedia(user) || canPublishStock(user)) && <button type="button" onClick={() => setSellerTab('publication')} className={`text-xs font-black uppercase tracking-wider pb-2 border-b-2 transition-all ${sellerTab === 'publication' ? 'border-purple-500 text-purple-300' : 'border-transparent text-crm-fg-muted hover:text-white'}`}>Fotos y catálogo</button>}
         </div>
-        {sellerTab === 'prioridades' ? (
+        {sellerTab === 'publication' ? <StockPublicationPanel/> : sellerTab === 'checklist' ? (
+            <StockChecklistPanel />
+        ) : sellerTab === 'prioridades' ? (
             <StrategicRotationPanel />
         ) : canReadStockNegotiation(user) ? (
             <StockNegotiationPanel />
         ) : (
             <p className="text-sm text-crm-fg-muted">No tenés permiso para consultar Negociación.</p>
         )}
+        <Link href="/admin/agenda/publicaciones" className="self-start rounded-lg border border-crm-border bg-crm-surface px-3 py-2 text-sm font-semibold">Mis revisiones de publicaciones</Link>
         {intakeOpen && <VehicleIntakeModal onClose={() => setIntakeOpen(false)}/>}
     </div>;
 }
@@ -166,7 +202,7 @@ function StockInventoryPage() {
 
     // Ejecuta la consulta únicamente cuando cambie la página o los filtros debounced
     useEffect(() => {
-        if (stockTab === 'negotiation') return;
+        if (stockTab === 'negotiation' || stockTab === 'checklist') return;
         refresh({
             page: pageNumber,
             limit: 20,
@@ -459,6 +495,8 @@ function StockInventoryPage() {
                     subtitle={stockTab === 'rotacion' ? 'Inteligencia de rotación, precios de mercado y recuperación estratégica de capital.' : stockTab === 'negotiation' ? 'Precios de contado y ganancia proyectada de las unidades disponibles.' : 'Inventario disponible para vender. Las fichas de otros estados se conservan en el historial.'}
                     actions={
                         <>
+                            {user?.role === 'owner' && <Link href="/admin/agenda/publicaciones?view=prices" className="rounded-lg border border-crm-border bg-crm-surface px-3 py-2 text-sm font-semibold">Rotación Estratégica · Precios</Link>}
+                            {user?.role === 'owner' && <Link href="/admin/agenda/publicaciones" className="rounded-lg border border-crm-border bg-crm-surface px-3 py-2 text-sm font-semibold">Control de publicaciones</Link>}
                             <CrmButton variant="secondary" size="sm" className="gap-2" onClick={() => window.open('/catalogo', '_blank', 'noopener,noreferrer')}>
                                 <ExternalLink size={14} /> Tu catálogo
                             </CrmButton>
@@ -482,7 +520,7 @@ function StockInventoryPage() {
                     }
                 />
 
-                {canSeeCosts && !['mandatos', 'negotiation', 'rotacion'].includes(stockTab) && <AvailableInventoryValues metrics={stockSummary.availableMetrics} filteredMetrics={filteredMetrics} hasFilter={stockTab !== 'historial' && hasActiveFilters} showCapitalHistory={canReadCapitalHistory(user)} />}
+                {canSeeCosts && !['mandatos', 'negotiation', 'rotacion', 'checklist'].includes(stockTab) && <AvailableInventoryValues metrics={stockSummary.availableMetrics} filteredMetrics={filteredMetrics} hasFilter={stockTab !== 'historial' && hasActiveFilters} showCapitalHistory={canReadCapitalHistory(user)} />}
 
                 <div className="flex flex-col">
                     <StockFilters
@@ -506,10 +544,10 @@ function StockInventoryPage() {
                         canNegotiate={canNegotiate}
                     />
 
-                    {!['negotiation', 'rotacion'].includes(stockTab) && <h2 className="mb-1 mt-5 text-lg font-bold text-crm-fg" data-stock-heading>{stockTab === 'mandatos' ? `Mandatos (${filteredMandates.length})` : stockTab === 'historial' ? `Historial de unidades (${total})` : hasActiveFilters ? `${total} de ${stockSummary.disponibles} disponibles` : `Inventario disponible (${stockSummary.disponibles})`}</h2>}
+                    {!['negotiation', 'rotacion', 'checklist'].includes(stockTab) && <h2 className="mb-1 mt-5 text-lg font-bold text-crm-fg" data-stock-heading>{stockTab === 'mandatos' ? `Mandatos (${filteredMandates.length})` : stockTab === 'historial' ? `Historial de unidades (${total})` : hasActiveFilters ? `${total} de ${stockSummary.disponibles} disponibles` : `Inventario disponible (${stockSummary.disponibles})`}</h2>}
                     {stockTab === 'historial' && <p className="mb-3 text-xs text-crm-fg-muted">Consulta de fichas en todos los estados. Los totales de capital de arriba incluyen únicamente unidades disponibles.</p>}
 
-                    {stockTab === 'rotacion' ? <StrategicRotationPanel/> : stockTab === 'negotiation' && canNegotiate ? <StockNegotiationPanel/> : error ? (
+                    {stockTab === 'rotacion' ? <StrategicRotationPanel/> : stockTab === 'negotiation' && canNegotiate ? <StockNegotiationPanel/> : stockTab === 'checklist' ? <StockChecklistPanel/> : error ? (
                         <div role="alert" className="rounded-xl border border-crm-red/30 bg-crm-red/10 px-6 py-5 text-center mt-4">
                             <p className="m-0 text-sm font-bold text-crm-red">No se pudo cargar Stock</p>
                             <p className="m-0 mt-2 text-sm text-crm-fg-muted">{error}</p>

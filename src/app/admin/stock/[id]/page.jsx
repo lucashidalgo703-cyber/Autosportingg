@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useAuth } from '../../../../context/AuthContext';
 import { ArrowLeft } from 'lucide-react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
@@ -28,6 +29,7 @@ import { getActiveOfflineSnapshot } from '../../../../services/offlineSyncServic
 import { crmReturnLabel, crmReturnPath } from '../../../../utils/crmReturnNavigation';
 
 export default function VehicleDetailPage() {
+    const { user } = useAuth();
     const params = useParams();
     const router = useRouter();
     const searchParams = useSearchParams();
@@ -224,6 +226,7 @@ export default function VehicleDetailPage() {
         <>
                 <div className="flex flex-col gap-6 crm-no-print">
                     <VehicleDetailHeader vehicle={vehicle} activeReservation={activeReservation} returnTo={returnTo} />
+                    {user?.role === 'owner' && <Link href={'/admin/agenda/publicaciones?vehicleId=' + vehicle.id} className="self-start rounded-lg border border-crm-border bg-crm-surface px-3 py-2 text-sm font-semibold">Revisiones de publicación de esta unidad</Link>}
                     
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                         {/* Columna Principal (2/3) */}

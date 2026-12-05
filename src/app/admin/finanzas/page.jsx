@@ -50,6 +50,7 @@ import PagoEmpresasTab from '../../../components/crm/finance/tabs/PagoEmpresasTa
 import SueldosTab from '../../../components/crm/finance/tabs/SueldosTab';
 import TallerTab from '../../../components/crm/finance/tabs/TallerTab';
 import ResumenGastosTab from '../../../components/crm/finance/tabs/ResumenGastosTab';
+import GastosFijosTab from '../../../components/crm/finance/tabs/GastosFijosTab';
 
 
 const FINANCE_TABS = [
@@ -57,6 +58,7 @@ const FINANCE_TABS = [
     { id: 'movimientos', icon: '🧾', label: 'Movimientos' },
 
     { id: 'resumen-gastos', icon: '📉', label: 'Resumen Gastos' },
+    { id: 'gastos-fijos', icon: '📌', label: 'Gastos Fijos' },
     { id: 'senas', icon: '🤝', label: 'Señas' },
     { id: 'gastos-personales', icon: '👤', label: 'Gastos Personales' },
     { id: 'sueldos', icon: '🧑‍💼', label: 'Sueldos' },
@@ -131,6 +133,7 @@ function FinanzasPage() {
     const { fetchInstallments, createInstallment, loading: installmentsLoading, payInstallment } = useAdminInstallments();
     const { fetchAccounts, createAccount, updateAccount, deleteAccount, recalculateBalances, loading: accountsLoading } = useAdminAccounts();
     const [allTransactions, setAllTransactions] = useState([]);
+    const [initialDataLoaded, setInitialDataLoaded] = useState(false);
     const [accounts, setAccounts] = useState([]);
     const [installments, setInstallments] = useState([]);
     const [activeTab, setActiveTab] = useState('resumen');
@@ -234,20 +237,24 @@ function FinanzasPage() {
     };
 
     const loadData = async () => {
-        const [transactionsData, depositsData, installmentsData, accountsData] = await Promise.all([
-            fetchTransactions(),
-            fetchFinanceDeposits(),
-            fetchInstallments(),
-            fetchAccounts()
-        ]);
-        setAllTransactions(transactionsData || []);
-        setFinanceDeposits(depositsData || EMPTY_DEPOSIT_DATA);
-        setInstallments(installmentsData || []);
-        setAccounts(accountsData || []);
+        try {
+            const [transactionsData, depositsData, installmentsData, accountsData] = await Promise.all([
+                fetchTransactions(),
+                fetchFinanceDeposits(),
+                fetchInstallments(),
+                fetchAccounts()
+            ]);
+            setAllTransactions(transactionsData || []);
+            setFinanceDeposits(depositsData || EMPTY_DEPOSIT_DATA);
+            setInstallments(installmentsData || []);
+            setAccounts(accountsData || []);
+        } finally {
+            setInitialDataLoaded(true);
+        }
     };
 
     useEffect(() => {
-        loadData();
+        loadData().catch(error => toast.error(error.message || 'No se pudo cargar Finanzas'));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -551,7 +558,7 @@ function FinanzasPage() {
 
                 <FinanceNavigation tabs={FINANCE_TABS} activeTab={activeTab} onTabChange={(nextTab) => { if (nextTab !== 'movimientos') { handleClearMotivosBatch(); setShowBatchUpload(false); } setActiveTab(nextTab); }}/>
 
-                {transactionsLoading && allTransactions.length === 0 ? (
+                {!initialDataLoaded ? (
                     <div className="flex min-h-[360px] items-center justify-center rounded-2xl border border-crm-border bg-crm-surface">
                         <div className="h-8 w-8 animate-spin rounded-full border-2 border-crm-border border-t-crm-red" />
                     </div>
@@ -672,6 +679,7 @@ function FinanzasPage() {
                                 onDelete={handleDeleteTransaction}
                             />
                         )}
+                        {activeTab === 'gastos-fijos' && <GastosFijosTab accounts={accounts} onUpdated={loadData} />}
                         {activeTab === 'pago-empresas' && (
                             <PagoEmpresasTab 
                                 allTransactions={allTransactions} 

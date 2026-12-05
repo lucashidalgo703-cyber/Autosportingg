@@ -460,13 +460,18 @@ export default function VehicleFinancialSummary({ vehicle, onEdit, onPaymentSave
     };
 
     const infoAuto = vehicle.infoAuto || vehicle._original?.infoAuto || null;
-    const comisionEstimada = (vehicle.precioPublicado || 0) * 0.013;
-    const margenNeto = vehicle.margenEstimado === null || vehicle.margenEstimado === undefined ? null : vehicle.margenEstimado - comisionEstimada;
+    const precioPublicado = typeof vehicle.precioPublicado === 'number' && Number.isFinite(vehicle.precioPublicado) && vehicle.precioPublicado > 0
+        ? vehicle.precioPublicado : null;
+    const tieneMonedaPublicada = ['ARS', 'USD'].includes(vehicle.moneda);
+    const precioPublicadoTexto = precioPublicado === null ? 'Precio pendiente'
+        : `${tieneMonedaPublicada ? vehicle.moneda : 'Moneda pendiente ·'} ${precioPublicado.toLocaleString('es-AR')}`;
+    const comisionEstimada = precioPublicado !== null && tieneMonedaPublicada ? precioPublicado * 0.013 : null;
+    const margenNeto = comisionEstimada !== null && Number.isFinite(vehicle.margenEstimado) ? vehicle.margenEstimado - comisionEstimada : null;
     const margenNetoPorcentual = margenNeto !== null && vehicle.costoTotal > 0
         ? ((margenNeto / vehicle.costoTotal) * 100).toFixed(1)
         : 0;
 
-    if (vehicle?.financialAccess === false) return <CrmCard><p className="text-xs text-crm-fg-muted">Precio de venta guardado</p><strong className="text-lg text-crm-fg">{vehicle.moneda} {Number(vehicle.precioPublicado || 0).toLocaleString('es-AR')}</strong><p className="mt-2 text-xs text-crm-fg-muted">Los costos y el capital requieren permiso de Finanzas.</p></CrmCard>;
+    if (vehicle?.financialAccess === false) return <CrmCard><p className="text-xs text-crm-fg-muted">Precio de venta guardado</p><strong className="text-lg text-crm-fg">{precioPublicadoTexto}</strong><p className="mt-2 text-xs text-crm-fg-muted">Los costos y el capital requieren permiso de Finanzas.</p></CrmCard>;
 
     if (paymentSummary.calculationPending) return <CrmCard>
         <h3 className="text-lg font-semibold text-white">Datos de compra pendientes de verificar</h3>
@@ -531,7 +536,7 @@ export default function VehicleFinancialSummary({ vehicle, onEdit, onPaymentSave
                     <span className="text-xs text-crm-fg-muted">Margen Estimado</span>
                     <div className="flex items-baseline gap-2">
                         <span className={`font-bold ${margenNeto !== null && margenNeto < 0 ? 'text-crm-red' : 'text-[#22C55E]'}`}>
-                            {margenNeto !== null ? `${vehicle.moneda} ${margenNeto.toLocaleString('es-AR', { maximumFractionDigits: 2 })}` : 'Pendiente de costo o conversión'}
+                            {margenNeto !== null ? `${vehicle.moneda} ${margenNeto.toLocaleString('es-AR', { maximumFractionDigits: 2 })}` : 'Pendiente de precio, moneda, costo o conversión'}
                         </span>
                         {margenNetoPorcentual > 0 && (
                             <span className="text-xs text-crm-fg-muted">({margenNetoPorcentual}%)</span>
@@ -639,7 +644,7 @@ export default function VehicleFinancialSummary({ vehicle, onEdit, onPaymentSave
                             <span className="text-[10px] uppercase font-semibold text-crm-fg-muted">
                                 Brecha vs. Precio Publicado
                             </span>
-                            {vehicle.precioPublicado > 0 ? (
+                            {precioPublicado !== null && tieneMonedaPublicada ? (
                                 <div className="flex items-baseline justify-between">
                                     <span className="text-white font-mono text-xs font-semibold">
                                         {vehicle.moneda} {Number(vehicle.precioPublicado).toLocaleString('es-AR')}
@@ -655,7 +660,7 @@ export default function VehicleFinancialSummary({ vehicle, onEdit, onPaymentSave
                                     })()}
                                 </div>
                             ) : (
-                                <span className="text-xs text-crm-fg-muted">Sin precio de venta</span>
+                                <span className="text-xs text-crm-fg-muted">{precioPublicado === null ? 'Precio pendiente' : 'Moneda del precio pendiente'}</span>
                             )}
                         </div>
                     </div>
@@ -883,13 +888,13 @@ export default function VehicleFinancialSummary({ vehicle, onEdit, onPaymentSave
                 <div>
                     <span className="block text-sm text-crm-fg-muted">Precio Publicado</span>
                     <span className="block text-2xl font-bold text-white mt-1">
-                        {vehicle.moneda} {vehicle.precioPublicado.toLocaleString('es-AR')}
+                        {precioPublicadoTexto}
                     </span>
                 </div>
                 <div className="md:text-center">
                     <span className="block text-sm text-crm-fg-muted">Comisión Estimada (1.3%)</span>
                     <span className="block text-lg font-medium text-[#22C55E] mt-1 opacity-90">
-                        {vehicle.moneda} {comisionEstimada.toLocaleString('es-AR', { maximumFractionDigits: 2 })}
+                        {comisionEstimada !== null ? `${vehicle.moneda} ${comisionEstimada.toLocaleString('es-AR', { maximumFractionDigits: 2 })}` : 'Pendiente de precio o moneda'}
                     </span>
                 </div>
                 <div className="md:text-right">

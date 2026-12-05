@@ -12,7 +12,7 @@ import Account from '../models/Account.js';
 import { hasPermission, isSalesRole, PERMISSIONS } from '../utils/adminPermissions.js';
 import { isMySaleOrReservation } from '../utils/saleOwnership.js';
 import { roundMoney } from '../utils/saleCommercial.js';
-import { isDepositCollection, isGestoriaCollection, remainingAppliedDeposit } from '../utils/collectionDestination.js';
+import { isDepositCollection, isGestoriaCollection, salePrincipalBalance } from '../utils/collectionDestination.js';
 import { inspectPortalUpload, encryptPortalFile, decryptPortalFile, issuePortalFileAccess, verifyPortalFileAccess, lockBuyerPortalMutation } from './buyerPortalFileService.js';
 import { createCollectionRecordingStorage, recordCrmCollection, syncRecordedCollection } from './collectionRecordingService.js';
 import { createBuyerPaymentNotificationIndexes, enqueueBuyerPaymentNotification, deliverBuyerPaymentNotification, getBuyerPaymentNotificationSummaries } from './buyerPaymentNotificationService.js';
@@ -58,11 +58,10 @@ async function targetsForSale(sale, session) {
     ]);
     const collected = transactions.filter(active), targets = [];
     const curr = sale.saleCurrency || 'ARS';
-    const principal = transactions.filter(tx => ['activo', 'Completado'].includes(tx.status) && tx.currency === curr && !isGestoriaCollection(tx));
-    const appliedRemainder = remainingAppliedDeposit(sale, principal);
-    const tradeIn = Number(sale.tradeInTotalAmount || 0);
-    const purchasePending = roundMoney(Math.max(0, Number(sale.salePrice || 0) - tradeIn - appliedRemainder - principal.reduce((sum, tx) => sum + (tx.type === 'Ingreso' ? tx.amount : tx.type === 'Egreso' ? -tx.amount : 0), 0)));
-    targets.push({ type: 'purchase', id: idOf(sale), label: 'Saldo de compra', currency: curr, pendingAmount: purchasePending });
+    const purchasePending = salePrincipalBalance(sale, transactions);
+    if (purchasePending !== null) {
+        targets.push({ type: 'purchase', id: idOf(sale), label: 'Saldo de compra', currency: curr, pendingAmount: purchasePending });
+    }
     if (reservation && idOf(reservation.clientId) === idOf(sale.clientId) && !['cancelada', 'devuelta'].includes(reservation.status)) {
         const paid = collected.filter(tx => idOf(tx.reservationId) === idOf(reservation) && tx.currency === reservation.depositCurrency && isDepositCollection(tx, sale)).reduce((sum, tx) => sum + tx.amount, 0);
         // depositAmount is an amount already received, never a new debt. Keep it

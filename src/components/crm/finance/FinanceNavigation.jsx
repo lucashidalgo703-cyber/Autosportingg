@@ -5,14 +5,13 @@ const FINANCE_GROUPS = [
     { id: 'overview', label: 'Resumen', icon: LayoutDashboard, tabs: ['resumen'] },
     { id: 'cash', label: 'Caja y cuentas', icon: Wallet, tabs: ['movimientos', 'cuentas', 'tarjeta', 'cheques', 'retiros', 'arqueos', 'cierre'] },
     { id: 'collections', label: 'Cobranzas', icon: HandCoins, tabs: ['cuotas', 'senas', 'cobrar-pagar'] },
-    { id: 'payments', label: 'Pagos y gastos', icon: CreditCard, tabs: ['resumen-gastos', 'pagos', 'pago-empresas', 'comisiones', 'sueldos', 'taller', 'gastos-personales', 'prestamos', 'recurrencias'] },
+    { id: 'payments', label: 'Pagos y gastos', icon: CreditCard, tabs: ['resumen-gastos', 'gastos-fijos', 'pagos', 'pago-empresas', 'comisiones', 'sueldos', 'taller', 'gastos-personales', 'prestamos', 'recurrencias'] },
     { id: 'control', label: 'Análisis y control', icon: BarChart3, tabs: ['rentabilidad', 'presupuesto', 'afip'] }
 ];
 
 const SECTION_DESCRIPTIONS = {
     resumen: 'Dinero disponible, actividad por moneda y cuotas que requieren atención.',
     movimientos: 'Registrá ingresos y egresos con captura de comprobante, vinculá operaciones, completá motivos en fila y seguí el saldo de AUTOSPORT SRL en vivo.',
-    motivos: 'Completá y corregí en fila el motivo («¿De qué fue?») de cada movimiento bancario.',
     cuentas: 'Administrá las cuentas y consultá sus saldos y movimientos.',
     tarjeta: 'Registrá y consultá los gastos realizados con tarjeta.',
     cheques: 'Controlá cheques recibidos y emitidos, sus estados y vencimientos.',
@@ -23,6 +22,7 @@ const SECTION_DESCRIPTIONS = {
     senas: 'Consultá las señas recibidas, aplicadas y devueltas.',
     'cobrar-pagar': 'Revisá los saldos pendientes por cobrar y por pagar.',
     'resumen-gastos': 'Revisá los gastos de la agencia agrupados por categoría.',
+    'gastos-fijos': 'Registrá los gastos de cada mes y consultá los totales pagados y pendientes.',
     pagos: 'Consultá las ventas pendientes de liquidación y los pagos a propietarios.',
     'pago-empresas': 'Consultá y registrá pagos a empresas y proveedores.',
     comisiones: 'Revisá las comisiones pendientes y pagadas.',
@@ -33,7 +33,6 @@ const SECTION_DESCRIPTIONS = {
     recurrencias: 'Organizá los ingresos y egresos que se repiten cada mes.',
     rentabilidad: 'Analizá los resultados económicos de las operaciones.',
     presupuesto: 'Compará los gastos con los importes presupuestados.',
-    conciliacion: 'Controlá la conciliación de los movimientos financieros.',
     afip: 'Consultá la información fiscal y de IVA.'
 };
 
@@ -71,6 +70,7 @@ export default function FinanceNavigation({ tabs = [], activeTab, onTabChange })
                     <span className="mb-1 block">Área de Finanzas</span>
                     <select
                         value={selectedGroup.id}
+                        aria-label="Área de Finanzas"
                         onChange={event => {
                             const group = groups.find(item => item.id === event.target.value);
                             if (group) onTabChange(group.tabs[0].id);
@@ -85,6 +85,7 @@ export default function FinanceNavigation({ tabs = [], activeTab, onTabChange })
                         <span className="mb-1 block">Apartado de Finanzas</span>
                         <select
                             value={selectedTab.id}
+                            aria-label="Apartado de Finanzas"
                             onChange={event => onTabChange(event.target.value)}
                             className="h-10 w-full min-w-0 rounded-lg border border-crm-border bg-crm-surface-raised px-3 text-sm font-semibold text-crm-fg focus:border-crm-red focus:outline-none"
                         >

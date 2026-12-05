@@ -22,6 +22,9 @@
     "test:gpt:expenses": "node tests/integration/gptExpenses.integration.test.js",
     "test:stock:unified": "node tests/integration/unifiedStock.integration.test.js",
     "test:sales:completion": "node tests/integration/saleCompletion.integration.test.js",
+    "test:sales:trade-ins": "node tests/saleDepositSummary.test.js && node tests/integration/tradeInEditing.integration.test.js",
+    "test:sales:trade-ins:browser": "node tests/browser/saleTradeIns.browser.mjs",
+    "test:clients:assignee:browser": "node tests/browser/clientAssignee.browser.mjs",
     "gpt:setup": "node scripts/setup-gpt-expenses.js",
     "expenses:setup": "node scripts/setup-gpt-expenses.js",
     "test:expenses:quick": "node tests/integration/quickExpenses.integration.test.js",
@@ -54,7 +57,12 @@
     "test:capital:history:browser": "node tests/browser/capitalHistory.browser.mjs",
     "test:stock:loading:browser": "node tests/browser/stockLoading.browser.mjs",
     "test:database:startup": "node tests/integration/databaseStartup.integration.test.js",
-    "test:academy": "node --test tests/academy*.test.js"
+    "test:academy": "node --test tests/academy*.test.js",
+    "test:atlas": "node --test tests/atlasFinancialPlanning.test.js tests/atlasFinancialPlanningSnapshot.test.js && node tests/integration/atlasFinancialPlanning.integration.test.js && node tests/integration/atlasPublicationQuality.integration.test.js && node tests/integration/internalProcedures.integration.test.js && node tests/integration/internalProcedureDraftRefresh.integration.test.js",
+    "test:atlas:browser": "node tests/browser/atlasFinancialPlanning.browser.mjs && node tests/browser/atlasPublicationQuality.browser.mjs && node tests/browser/internalProcedures.browser.mjs",
+    "test:issue-reports": "node tests/integration/issueReports.integration.test.js",
+    "test:issue-report-notifications": "node tests/issueReportLink.test.js && node tests/integration/issueReportNotifications.integration.test.js",
+    "test:issue-reports:browser": "node tests/browser/issueReports.browser.mjs"
   },
   "dependencies": {
     "@vercel/analytics": "^1.6.1",

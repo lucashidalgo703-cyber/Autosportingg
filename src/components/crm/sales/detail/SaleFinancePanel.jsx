@@ -4,7 +4,7 @@ import { Wallet, Plus, ShieldAlert, ArrowDownRight, CheckCircle2, Lock } from 'l
 import TransactionModal from '../../finance/TransactionModal';
 import TreasuryCollectAndDistributeModal from '../../treasury/TreasuryCollectAndDistributeModal';
 import { useAdminTransactions } from '../../../../hooks/useAdminTransactions';
-import { isGestoriaCollection, remainingAppliedDeposit } from '../../../../utils/collectionDestination';
+import { isGestoriaCollection, saleDepositSummary } from '../../../../utils/collectionDestination';
 
 export default function SaleFinancePanel({ sale }) {
     const { fetchTransactions, createTransaction, updateTransaction, loading, error } = useAdminTransactions();
@@ -153,18 +153,12 @@ export default function SaleFinancePanel({ sale }) {
     const metrics = useMemo(() => {
         let ingresosARS = 0, egresosARS = 0;
         let ingresosUSD = 0, egresosUSD = 0;
-        let netoCobradoPrincipal = 0;
-
         const saleCurrency = sale.saleCurrency || 'ARS';
-        
-        let depositApplied = 0;
-        if (sale.depositAppliedCurrency === saleCurrency && sale.depositAppliedAmount) {
-            depositApplied = sale.depositAppliedAmount;
-            const remainder = remainingAppliedDeposit(sale, transactions);
-            netoCobradoPrincipal += remainder;
-            if (saleCurrency === 'ARS') ingresosARS += remainder;
-            else ingresosUSD += remainder;
-        }
+        const deposit = saleDepositSummary(sale, transactions);
+        let netoCobradoPrincipal = (deposit.remainingAppliedDeposit ?? 0) + (deposit.foreignDepositCollections ?? 0);
+        const originalRemainder = deposit.remainingOriginalAmount ?? 0;
+        if ((sale.depositAppliedCurrency || saleCurrency) === 'ARS') ingresosARS += originalRemainder;
+        else ingresosUSD += originalRemainder;
 
         transactions.forEach(tx => {
             if (!['activo', 'Completado'].includes(tx.status)) return;
@@ -186,12 +180,13 @@ export default function SaleFinancePanel({ sale }) {
 
         const tradeInTotal = sale.tradeInTotalAmount || 0;
         const effectiveSalePrice = sale.salePrice - tradeInTotal;
-        const pendingBalance = effectiveSalePrice - netoCobradoPrincipal;
+        const pendingBalance = deposit.missingExchangeRate ? null : effectiveSalePrice - netoCobradoPrincipal;
         
         let collectionStatus = 'sin_cobro';
         if (netoCobradoPrincipal > 0 && netoCobradoPrincipal < effectiveSalePrice) collectionStatus = 'parcial';
         else if (netoCobradoPrincipal === effectiveSalePrice) collectionStatus = 'cobrada';
         else if (netoCobradoPrincipal > effectiveSalePrice) collectionStatus = 'sobrecobrada';
+        if (deposit.missingExchangeRate) collectionStatus = 'cotizacion_pendiente';
 
         const data = {
             ingresosARS, egresosARS, balanceARS: ingresosARS - egresosARS,
@@ -199,7 +194,8 @@ export default function SaleFinancePanel({ sale }) {
             netoCobradoPrincipal,
             pendingBalance,
             collectionStatus,
-            depositApplied,
+            depositApplied: deposit.appliedDeposit,
+            missingExchangeRate: deposit.missingExchangeRate,
             tradeInTotal,
             saleCurrency,
             salePrice: sale.salePrice,
@@ -223,6 +219,7 @@ export default function SaleFinancePanel({ sale }) {
             case 'parcial': return <span className="text-xs font-bold text-yellow-400 bg-yellow-400/10 px-3 py-1 rounded-full border border-yellow-400/20">Cobro Parcial</span>;
             case 'cobrada': return <span className="text-xs font-bold text-green-400 bg-green-400/10 px-3 py-1 rounded-full border border-green-400/20">Cobrada</span>;
             case 'sobrecobrada': return <span className="text-xs font-bold text-purple-400 bg-purple-400/10 px-3 py-1 rounded-full border border-purple-400/20">Sobrecobrada</span>;
+            case 'cotizacion_pendiente': return <span className="text-xs font-bold text-amber-300 bg-amber-500/10 px-3 py-1 rounded-full border border-amber-500/20">Falta dólar de toma</span>;
             default: return null;
         }
     };
@@ -347,7 +344,7 @@ export default function SaleFinancePanel({ sale }) {
                         </div>
                         <div>
                             <div className="text-[10px] text-crm-fg-muted uppercase font-bold mb-1">Seña Aplicada</div>
-                            <div className="text-sm font-bold text-crm-fg">{formatCurrency(financeData?.depositApplied || 0, sale.saleCurrency)}</div>
+                            <div className="text-sm font-bold text-crm-fg">{financeData?.depositApplied === null ? 'Falta dólar de toma' : formatCurrency(financeData?.depositApplied || 0, sale.saleCurrency)}</div>
                         </div>
                         <div>
                             <div className="text-[10px] text-crm-fg-muted uppercase font-bold mb-1">Neto Cobrado</div>
@@ -356,7 +353,7 @@ export default function SaleFinancePanel({ sale }) {
                         <div className="col-span-2">
                             <div className="text-[10px] text-crm-fg-muted uppercase font-bold mb-1">Saldo Pendiente</div>
                             <div className={`text-sm font-bold ${financeData?.pendingBalance > 0 ? 'text-yellow-400' : 'text-crm-fg-muted'}`}>
-                                {formatCurrency(financeData?.pendingBalance || 0, sale.saleCurrency)}
+                                {financeData?.missingExchangeRate ? 'Falta dólar de toma' : formatCurrency(financeData?.pendingBalance || 0, sale.saleCurrency)}
                             </div>
                         </div>
                     </div>
@@ -364,7 +361,8 @@ export default function SaleFinancePanel({ sale }) {
 
                 {financeData && ((financeData.saleCurrency === 'ARS' && (financeData.ingresosUSD > 0 || financeData.egresosUSD > 0)) || (financeData.saleCurrency === 'USD' && (financeData.ingresosARS > 0 || financeData.egresosARS > 0))) && (
                     <div className="mb-4 bg-crm-bg rounded-xl p-4 border border-crm-border border-dashed">
-                        <h3 className="text-xs font-bold text-crm-fg-muted mb-2 uppercase tracking-wider">Movimientos en otra moneda no aplicados al saldo</h3>
+                        <h3 className="text-xs font-bold text-crm-fg-muted mb-2 uppercase tracking-wider">Movimientos en otra moneda</h3>
+                        <p className="mb-3 text-xs text-crm-fg-muted">Los movimientos conservan su moneda original. Las señas y entregas se aplican al saldo con el dólar de toma de la operación.</p>
                         <div className="flex gap-6">
                             {financeData.saleCurrency === 'ARS' ? (
                                 <>

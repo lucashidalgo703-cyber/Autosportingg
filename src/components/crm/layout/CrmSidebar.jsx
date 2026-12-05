@@ -17,12 +17,14 @@ const menuGroups = [
             { name: 'Reportes', path: '/admin/reportes', icon: '📈' },
             { name: 'Mi Espacio', path: '/admin/mi-espacio', icon: '📂' },
             { name: 'Academy', path: '/admin/academy', icon: '🎓', prefetch: false },
+            { name: 'Reportar problema', path: '/admin/reportar-problema', icon: '🐞', prefetch: false },
         ]
     },
     {
         name: 'COMERCIAL',
         items: [
             { name: 'Stock', path: '/admin/stock', icon: '🚗' },
+            { name: 'Equipamiento', path: '/admin/equipamiento', icon: '📋' },
             { name: 'Clientes', path: '/admin/clientes', icon: '👥' },
             { name: 'Cotizaciones', path: '/admin/cotizaciones', icon: '📄' },
             { name: 'Ventas', path: '/admin/ventas', icon: '💼' },
@@ -47,6 +49,7 @@ const menuGroups = [
         name: 'FINANZAS',
         items: [
             { name: 'Finanzas', path: '/admin/finanzas', icon: '💰', prefetch: false },
+            { name: 'Cuotas', path: '/admin/cuotas', icon: '📆', prefetch: false },
             { name: 'Facturación / ARCA', path: '/admin/facturacion', icon: '🧾', prefetch: false },
             ...((process.env.NEXT_PUBLIC_AUTOSPORTING_FINANCIAL_PILOT === '1' || process.env.NEXT_PUBLIC_AUTOSPORTING_AI_OFFICIAL === '1') ? [{ name: 'AutoSporting AI', path: '/admin/autosporting-ai', icon: '◈', prefetch: false }] : []),
             { name: 'Capital mensual', path: '/admin/capital-mensual', icon: '📉', prefetch: false },
@@ -60,6 +63,7 @@ const menuGroups = [
         name: 'DIRECCIÓN ESTRATÉGICA',
         isStrategic: true,
         items: [
+            { name: 'Consejo de Dirección IA', path: '/admin/consejo-direccion', icon: '◈', prefetch: false },
             {
                 name: 'Rentabilidad',
                 path: '/admin/rentabilidad',
@@ -131,12 +135,13 @@ export default function CrmSidebar({ isOpen, onClose }) {
     };
 
     const hasItemPermission = (itemName) => {
-        if (itemName === 'Academy') return true;
+        if (itemName === 'Academy' || itemName === 'Equipamiento') return true;
         if (itemName === 'Calendario') return hasPermission(user, PERMISSIONS.AGENDA_READ);
         if (itemName === 'Clientes') return hasPermission(user, PERMISSIONS.CLIENTES_READ);
         if (itemName === 'Usuarios') return hasPermission(user, PERMISSIONS.USUARIOS_READ);
         if (itemName === 'Configuración') return hasPermission(user, PERMISSIONS.USUARIOS_READ) || hasPermission(user, PERMISSIONS.MESSAGETEMPLATES_READ);
         if (itemName === 'Finanzas') return hasPermission(user, PERMISSIONS.FINANZAS_READ);
+        if (itemName === 'Cuotas') return hasPermission(user, PERMISSIONS.CUOTAS_READ) || hasPermission(user, PERMISSIONS.FINANZAS_READ);
         if (itemName === 'Facturación / ARCA') return hasPermission(user, PERMISSIONS.FACTURACION_READ);
         if (itemName === 'Capital mensual') return hasPermission(user, PERMISSIONS.CAPITAL_HISTORY_READ);
         if (itemName === 'Dictar gasto') return hasPermission(user, PERMISSIONS.FINANZAS_WRITE);

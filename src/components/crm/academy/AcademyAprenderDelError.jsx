@@ -2,10 +2,14 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../../context/AuthContext';
+import { canReadPublicationQuality } from '../../../utils/adminPermissions';
 import { useAcademyProgress } from './AcademyProgressProvider';
 import { ERROR_CATEGORIES, IMPROVEMENT_STATUS, createErrorReflection, validateErrorReflection, MOTIVATIONAL_QUOTES, getRandomMotivationalQuote } from '../../../lib/academy/aprenderDelError';
 import { ROLE_MODULES } from '../../../lib/academy/roleModules';
 import { ROLE_SIMULATIONS } from '../../../lib/academy/roleSimulations';
+
+const procedureTopics = { ventas: 'consultas', negociacion: 'negociación', permutas: 'permuta', gestoria: 'expediente',
+    facturacion: 'comprobantes', comunicacion: 'coordinación', procedimientos: 'autorización' };
 
 export default function AcademyAprenderDelError() {
     const { user } = useAuth();
@@ -136,6 +140,7 @@ export default function AcademyAprenderDelError() {
 
     return (
         <div className="space-y-6">
+            {canReadPublicationQuality(user) && <Link href="/admin/agenda/publicaciones?view=practice" className="inline-block text-sm text-sky-300 underline">Prácticas de control de publicaciones</Link>}
             {/* Cabecera y filosofía pedagógica */}
             <div className="rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-950/20 via-[#0e0e12] to-zinc-950 p-6 shadow-xl">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -583,6 +588,8 @@ export default function AcademyAprenderDelError() {
                                 <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/10 p-3.5 space-y-1">
                                     <strong className="text-emerald-400 block font-bold">5. Plan de mejora y verificación</strong>
                                     <p className="text-zinc-200 leading-relaxed whitespace-pre-line font-medium">{selectedReflection.planMejora}</p>
+                                    <Link href={'/admin/academy/procedimientos?q=' + encodeURIComponent(procedureTopics[selectedReflection.categoria] || '')}
+                                        className="text-sm text-sky-300 underline">Consultar procedimientos relacionados</Link>
                                     {selectedReflection.fechaCompromiso && (
                                         <div className="text-[11px] text-zinc-400 mt-1">
                                             Fecha objetivo de revisión: <strong className="text-white">{selectedReflection.fechaCompromiso}</strong>

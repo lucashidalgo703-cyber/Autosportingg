@@ -12,7 +12,10 @@ export const ROLES = {
 export const PERMISSIONS = {
     STOCK_READ: 'stock.read',
     STOCK_WRITE: 'stock.write',
+    STOCK_MEDIA_WRITE: 'stock.media.write',
+    STOCK_PUBLISH: 'stock.publish',
     STOCK_SUBMIT: 'stock.submit',
+    PUBLICATION_CONTENT_CORRECT: 'publication.content.correct',
     STOCK_NEGOTIATION_READ: 'stock.negotiation.read',
     CLIENTES_READ: 'clientes.read',
     CLIENTES_WRITE: 'clientes.write',
@@ -113,9 +116,10 @@ export const PERMISSIONS = {
 export const DEFAULT_ROLE_PERMISSIONS = {
     [ROLES.OWNER]: Object.values(PERMISSIONS), // Acceso total
     [ROLES.ADMIN]: Object.values(PERMISSIONS).filter(p => ![PERMISSIONS.TRASH_DELETE, PERMISSIONS.FACTURACION_READ, PERMISSIONS.FACTURACION_WRITE,
-        PERMISSIONS.CAPITAL_HISTORY_READ, PERMISSIONS.CAPITAL_HISTORY_WRITE].includes(p)),
+        PERMISSIONS.CAPITAL_HISTORY_READ, PERMISSIONS.CAPITAL_HISTORY_WRITE, PERMISSIONS.PUBLICATION_CONTENT_CORRECT].includes(p)),
     [ROLES.VENTAS]: [
         PERMISSIONS.STOCK_NEGOTIATION_READ,
+        PERMISSIONS.STOCK_MEDIA_WRITE, PERMISSIONS.STOCK_PUBLISH,
         PERMISSIONS.STOCK_SUBMIT, PERMISSIONS.CLIENTES_SUBMIT,
         PERMISSIONS.CLIENTES_READ, PERMISSIONS.CLIENTES_WRITE,
         PERMISSIONS.GESTORIA_READ, PERMISSIONS.GESTORIA_WRITE,
@@ -235,6 +239,9 @@ export const hasPermission = (user, permission) => {
         PERMISSIONS.LIQUIDACIONES_READ, PERMISSIONS.LIQUIDACIONES_WRITE, PERMISSIONS.SETTINGS_READ,
         PERMISSIONS.SETTINGS_WRITE, PERMISSIONS.USUARIOS_READ, PERMISSIONS.USUARIOS_WRITE].includes(permission)) return false;
 
+    // Seller photo/catalogue access also applies to accounts with saved legacy grants.
+    if (user.role === ROLES.VENTAS && [PERMISSIONS.STOCK_MEDIA_WRITE, PERMISSIONS.STOCK_PUBLISH].includes(permission)) return true;
+
     // Si tiene un array de permisos explícito, lo usamos.
     // Sino, caemos a los permisos por defecto de su rol.
     const userPermissions = user.permissions?.length > 0
@@ -251,6 +258,9 @@ export const crmHomeFor = user => isSalesRole(user) ? '/admin/mis-ventas' : '/ad
 
 // Shared by navigation and the route gate, including legacy dashboard paths.
 // Other modules retain their current permission checks.
+export const canReadPublicationQuality = user => user?.role === ROLES.OWNER || user?.role === ROLES.VENTAS ||
+    Boolean(user?.permissions?.includes(PERMISSIONS.PUBLICATION_CONTENT_CORRECT));
+
 export const canAccessCrmPath = (user, rawPath) => {
     if (!user || typeof rawPath !== 'string' || !rawPath.startsWith('/') || rawPath.startsWith('//') || /[\\\u0000-\u001f]/.test(rawPath)) return false;
     let path;
@@ -260,7 +270,9 @@ export const canAccessCrmPath = (user, rawPath) => {
     if (/^\/admin\/facturacion(?:\/|$)/i.test(path)) return canReadVehicleInvoices(user);
     if (/^\/admin\/capital-mensual(?:\/|$)/i.test(path)) return canReadCapitalHistory(user);
     if (/^\/admin\/autosporting-ai(?:\/|$)/i.test(path)) return canReadFinancialPilot(user);
+    if (/^\/admin\/consejo-direccion(?:\/|$)/i.test(path)) return canAccessDirectionCouncil(user);
     if (/^\/admin\/rentabilidad(?:\/|$)/i.test(path)) return canReadRentabilidad(user);
+    if (/^\/admin\/agenda\/publicaciones(?:\/|$)/i.test(path)) return canReadPublicationQuality(user);
     if (!isSalesRole(user)) return true;
     return !/^\/admin(?:$|\/(?:ventas|legacy|analitica)(?:\/|$)|\/stock\/)/i.test(path);
 };
@@ -273,10 +285,14 @@ export const canReadStockNegotiation = user => isSalesRole(user)
         && (['owner', 'admin'].includes(user?.role) || hasPermission(user, PERMISSIONS.STOCK_NEGOTIATION_READ));
 export const canConfigureStockNegotiation = user => canReadStockNegotiation(user) && ['owner', 'admin'].includes(user?.role);
 export const canCompleteStockPlate = user => canReadStockNegotiation(user) && (user?.role === ROLES.OWNER || isSalesRole(user));
+// Photo and catalogue management never grants inventory or financial editing.
+export const canManageStockMedia = user => [ROLES.OWNER, ROLES.ADMIN].includes(user?.role) || hasPermission(user, PERMISSIONS.STOCK_MEDIA_WRITE) || hasPermission(user, PERMISSIONS.STOCK_WRITE);
+export const canPublishStock = user => [ROLES.OWNER, ROLES.ADMIN].includes(user?.role) || hasPermission(user, PERMISSIONS.STOCK_PUBLISH) || hasPermission(user, PERMISSIONS.STOCK_WRITE);
 export const canReadVehicleInvoices = user => hasPermission(user, PERMISSIONS.FACTURACION_READ);
 export const canWriteVehicleInvoices = user => hasPermission(user, PERMISSIONS.FACTURACION_WRITE);
 export const canReadFinancialPilot = user => user?.role === ROLES.OWNER ||
     (user?.role === ROLES.ADMIN && Array.isArray(user.permissions) && user.permissions.includes(PERMISSIONS.FINANCIAL_PILOT_READ));
+export const canAccessDirectionCouncil = user => user?.role === ROLES.OWNER;
 export const canReadCapitalHistory = user => user?.role === ROLES.OWNER && hasPermission(user, PERMISSIONS.CAPITAL_HISTORY_READ);
 export const canWriteCapitalHistory = user => user?.role === ROLES.OWNER && hasPermission(user, PERMISSIONS.CAPITAL_HISTORY_WRITE);
 export const canReadStrategicRotation = (user) => canReadRentabilidad(user);
@@ -325,7 +341,7 @@ export const ROLE_DEFINITIONS = {
     [ROLES.SOLO_LECTURA]: {
         label: 'Solo lectura',
         description: 'Consulta de los módulos habilitados, sin acciones de edición por defecto.',
-        limits: ['No puede cargar, editar ni autorizar información por defecto.']
+        limits: ['No puede cargar, editar ni autorizar información operativa por defecto. Puede reportar problemas del CRM.']
     }
 };
 
@@ -344,7 +360,10 @@ export const roleAccessSummary = user => {
     add(canReadRentabilidad(user), 'Rentabilidad', 'Rentabilidad real por vehículo, análisis de márgenes, rotación y eficiencia de capital');
     add(permission(PERMISSIONS.CLIENTES_READ), 'Clientes', user.role === ROLES.VENTAS
         ? 'Consulta y edición; altas con autorización del propietario' : writeDetail(PERMISSIONS.CLIENTES_WRITE));
+    add(true, 'Equipamiento', 'Control y carga de equipamiento de vehículos en stock');
+    add(true, 'Reportar problema', permission(PERMISSIONS.SUGGESTIONS_MANAGE) ? 'Reporta problemas y gestiona los reportes del equipo' : 'Carga fallas y consulta el estado de sus propios reportes');
     add(canReadStockNegotiation(user), 'Negociación', canConfigureStockNegotiation(user) ? 'Consulta, simulación y configuración de mínimos' : canCompleteStockPlate(user) ? 'Consulta, simulación y carga del dominio cuando falta' : 'Consulta y simulación de ofertas');
+    add(canManageStockMedia(user) || canPublishStock(user), 'Fotos y catálogo', 'Fotos, encuadre y visibilidad en el catálogo; sin modificar el estado operativo ni los costos');
     add(permission(PERMISSIONS.STOCK_READ), 'Inventario de Stock', writeDetail(PERMISSIONS.STOCK_WRITE));
     add(permission(PERMISSIONS.STOCK_SUBMIT) && user.role === ROLES.VENTAS, 'Solicitar alta de vehículo', 'No ingresa al Stock hasta la aprobación del propietario');
     add(permission(PERMISSIONS.VENTAS_READ), isSalesRole(user) ? 'Mis ventas' : 'Ventas', isSalesRole(user) ? 'Únicamente operaciones asignadas a su cuenta' : writeDetail(PERMISSIONS.VENTAS_WRITE));
