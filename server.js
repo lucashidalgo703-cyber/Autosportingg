@@ -1,5 +1,6 @@
 import { getFixedExpensesForPeriod, createFixedExpense, updateFixedExpenseMonthlyInstance, updateMasterFixedExpense, deleteFixedExpense } from './src/services/fixedExpenseService.js';
 import { completeSaleAtomic, getSaleVehicleOptions, changeSaleVehicleAtomic } from './src/services/saleCompletionService.js';
+import { cancelSaleAtomic } from './src/services/saleCancellationService.js';
 import { createReservationAtomic, updateReservationAtomic } from './src/services/reservationCreationService.js';
 import { enforceSellerAccess, sellerScope, sellerVehicleDto } from './src/services/sellerAccessService.js';
 import { operationalSales, operationalSale, updateOperationalSale } from './src/services/operationalSalesService.js';
@@ -5911,71 +5912,12 @@ app.delete('/api/admin/sales/:id', authenticateToken, requirePermission(PERMISSI
 app.patch('/api/admin/sales/:id/cancel', authenticateToken, requirePermission(PERMISSIONS.VENTAS_CANCEL), async (req, res) => {
     try {
         await connectDB();
-        const { reason } = req.body;
-        if (!reason || reason.trim() === '') {
-            return res.status(400).json({ error: 'El motivo de anulaci├│n es obligatorio.' });
-        }
-
-        const sale = await Sale.findById(req.params.id);
-        if (!sale) return res.status(404).json({ error: 'Sale not found' });
-
-        if (sale.status === 'cancelada') {
-            return res.status(400).json({ error: 'La venta ya se encuentra anulada.' });
-        }
-
-        const userRole = req.user?.role || 'solo_lectura';
-        const user = req.user?.username || 'Admin';
-
-        // Check for financial records to enforce permissions
-        const transactions = await Transaction.find({ saleId: sale._id });
-        const installments = await Installment.find({ saleId: sale._id });
-
-        if (transactions.length > 0 || installments.length > 0) {
-            if (!['owner', 'admin'].includes(userRole)) {
-                return res.status(403).json({ error: 'La venta tiene movimientos o cuotas. Solo un administrador puede anularla.' });
-            }
-        } else {
-            const perms = req.user?.permissions || [];
-            if (!['owner', 'admin'].includes(userRole) && !perms.includes('ventas.cancel')) {
-                return res.status(403).json({ error: 'No tienes permisos para anular ventas.' });
-            }
-        }
-
-        sale.status = 'cancelada';
-        sale.cancelledAt = new Date();
-        sale.cancelledBy = user;
-        sale.cancellationReason = reason;
-
-        if (!sale.saleAuditLog) sale.saleAuditLog = [];
-        sale.saleAuditLog.push({
-            action: 'VENTA_ANULADA',
-            field: 'status',
-            oldValue: sale.status,
-            newValue: 'cancelada',
-            details: `Motivo: ${reason}`,
-            user: user,
-            source: 'CRM_V2'
-        });
-
-        await logAudit({
-            req,
-            action: 'VENTA_ANULADA',
-            module: 'ventas',
-            entityType: 'Sale',
-            entityId: sale._id,
-            entityLabel: 'Venta',
-            description: `Se anul├│ la venta por motivo: ${reason}.`,
-            metadata: { reason }
-        });
-
-        await sale.save();
-
-        // Return updated sale
-        const populatedSale = await buildPopulatedSaleResponse(sale._id, req.user);
+        await cancelSaleAtomic(req.params.id, req.body?.reason, req.user, req);
+        const populatedSale = await buildPopulatedSaleResponse(req.params.id, req.user);
         res.json(populatedSale);
     } catch (error) {
         console.error('Error cancelling sale:', error);
-        res.status(500).json({ error: error.message });
+        res.status(error.status || 500).json({ error: error.message });
     }
 });
 
