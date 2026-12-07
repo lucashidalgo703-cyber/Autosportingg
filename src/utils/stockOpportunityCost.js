@@ -1,8 +1,10 @@
 // Pure read-only opportunity cost engine for Stock vehicle detail (Intelligence 2.0 - Delivery 1).
-// Reuses canonical ownership/valuation rules from inventoryStock.js and commercial profit rules
-// from saleCommercial.js without mutating shared contracts or inventing missing figures.
+// Reuses canonical ownership/valuation rules from inventoryStock.js, purchase payment state from
+// carPurchasePayment.js, and commercial profit rules from saleCommercial.js without mutating
+// shared contracts or inventing missing figures.
 
 import { stockCurrency, stockValuation } from './inventoryStock.js';
+import { getCarPurchasePaymentSummary } from './carPurchasePayment.js';
 import {
     computeCommissionAmount,
     computeSaleProfit,
@@ -300,7 +302,7 @@ function resolveExitPriceSource({ vehicle, valuation, exitOffer, draftSale, cust
             sourceType: 'simulacion_propietario',
             isVerifiedOffer: false,
             sourceLabel: 'Estimación simulada por el propietario',
-            warning: 'Escenario simulado de solo lectura; no modifica el precio ni registra una oferta.',
+            warning: 'Escenario simulado de solo lectura; no modifica el precio ni acredita una oferta vigente del cliente.',
             tradeInsAmount: 0,
             pendingInstallmentsAmount: 0
         };
@@ -308,16 +310,17 @@ function resolveExitPriceSource({ vehicle, valuation, exitOffer, draftSale, cust
 
     if (exitOffer && Number(exitOffer.price) > 0) {
         const cur = stockCurrency(exitOffer.currency) || valuation.askingCurrency || 'ARS';
+        const isVerifiedOffer = exitOffer.isVerifiedOffer === true;
         return {
             hasExitPrice: true,
             exitPrice: roundMoney(Number(exitOffer.price)),
             currency: cur,
-            sourceType: exitOffer.sourceType || 'oferta_vigente',
-            isVerifiedOffer: true,
-            sourceLabel: exitOffer.sourceLabel || 'Oferta vigente',
+            sourceType: exitOffer.sourceType || (isVerifiedOffer ? 'oferta_vigente' : 'estimacion_cotizacion'),
+            isVerifiedOffer,
+            sourceLabel: exitOffer.sourceLabel || (isVerifiedOffer ? 'Oferta vigente del cliente' : 'Estimación (sin oferta vigente del cliente)'),
             sourceId: exitOffer.sourceId || null,
             expiresAt: toIsoDate(exitOffer.expiresAt),
-            warning: null,
+            warning: exitOffer.warning || (isVerifiedOffer ? null : 'Esta referencia surge de una propuesta interna o cotización enviada por la agencia; no acredita una oferta vigente aceptada por el cliente.'),
             tradeInsAmount: Math.max(0, roundMoney(Number(exitOffer.tradeInsAmount) || 0)),
             pendingInstallmentsAmount: Math.max(0, roundMoney(Number(exitOffer.pendingInstallmentsAmount) || 0))
         };
@@ -334,16 +337,22 @@ function resolveExitPriceSource({ vehicle, valuation, exitOffer, draftSale, cust
         const pendingInstallmentsAmount = draftSale.financingDetails?.hasFinancing
             ? Math.max(0, roundMoney(Number(draftSale.financingDetails.financedBalance) || 0))
             : 0;
+        // An internal draft is only a verified client offer when backed by an applied deposit or explicit client offer confirmation
+        const hasClientOfferEvidence = Number(draftSale.depositAppliedAmount) > 0 || draftSale.hasVerifiedClientOffer === true;
         return {
             hasExitPrice: true,
             exitPrice: roundMoney(Number(draftSale.salePrice)),
             currency: cur,
-            sourceType: 'oferta_vigente_borrador',
-            isVerifiedOffer: true,
-            sourceLabel: 'Oferta vigente (Operación borrador)',
+            sourceType: hasClientOfferEvidence ? 'oferta_vigente_borrador_con_sena' : 'estimacion_borrador_interno',
+            isVerifiedOffer: hasClientOfferEvidence,
+            sourceLabel: hasClientOfferEvidence
+                ? 'Oferta vigente (Operación borrador con seña aplicada)'
+                : 'Estimación (borrador interno — sin oferta confirmada del cliente)',
             sourceId: draftSale._id ? String(draftSale._id) : null,
             expiresAt: null,
-            warning: null,
+            warning: hasClientOfferEvidence
+                ? null
+                : 'El borrador interno no cuenta con reserva ni seña vigente del cliente; se toma como estimación y no como oferta firme.',
             tradeInsAmount,
             pendingInstallmentsAmount
         };
@@ -376,6 +385,41 @@ function resolveExitPriceSource({ vehicle, valuation, exitOffer, draftSale, cust
     };
 }
 
+function resolveHoldingCostInfo(incrementalHoldingCost, currency, horizonDays) {
+    if (incrementalHoldingCost === undefined || incrementalHoldingCost === null || incrementalHoldingCost === '') {
+        return {
+            status: 'unknown',
+            amount: null,
+            appliedInCalculation: 0,
+            label: `Desconocido (no cargado por unidad en el CRM; no se imputa ni equivale a $0 real)`
+        };
+    }
+    const parsed = safeNumber(incrementalHoldingCost);
+    if (parsed === null || parsed < 0 || parsed > MAX_MONEY) {
+        return {
+            status: 'unknown',
+            amount: null,
+            appliedInCalculation: 0,
+            label: 'Desconocido (valor de mantenimiento no válido; excluido del cálculo)'
+        };
+    }
+    const rounded = roundMoney(parsed);
+    if (rounded === 0) {
+        return {
+            status: 'verified_zero',
+            amount: 0,
+            appliedInCalculation: 0,
+            label: `Confirmado: ${currency} 0 en ${horizonDays} días`
+        };
+    }
+    return {
+        status: 'verified_amount',
+        amount: rounded,
+        appliedInCalculation: rounded,
+        label: `Verificado: ${currency} ${rounded.toLocaleString('es-AR', { maximumFractionDigits: 2 })} en ${horizonDays} días`
+    };
+}
+
 /**
  * Computes the complete read-only 30-day opportunity cost analysis for a Stock vehicle.
  */
@@ -392,7 +436,8 @@ export function calculateStockOpportunityCost({
     customExitCurrency = null,
     customHoldPrice = null,
     customReinvestParticipationPct = null,
-    incrementalHoldingCost = 0
+    incrementalHoldingCost = null,
+    partnerCashSettlementRule = null
 } = {}) {
     const validHorizon = Number.isFinite(Number(horizonDays)) && Number(horizonDays) >= 1
         ? Math.round(Number(horizonDays))
@@ -404,10 +449,18 @@ export function calculateStockOpportunityCost({
         : vehicle;
 
     const valuation = stockValuation(resolvedVehicle);
+    const purchasePayment = getCarPurchasePaymentSummary(resolvedVehicle);
+
     const missingData = [];
+    const pendingFigures = [];
     const addMissing = (field, message) => {
         if (!missingData.some((m) => m.field === field)) {
             missingData.push({ field, message });
+        }
+    };
+    const addPendingFigure = (figure, label, reason) => {
+        if (!pendingFigures.some((p) => p.figure === figure)) {
+            pendingFigures.push({ figure, label, reason });
         }
     };
 
@@ -442,10 +495,19 @@ export function calculateStockOpportunityCost({
     };
 
     if (!valuation.ownershipKnown) {
-        addMissing('ownership', 'Falta titularidad o porcentaje de participación pactada verificable.');
+        const msg = 'Falta titularidad o porcentaje de participación pactada con el socio.';
+        addMissing('ownership', msg);
+        addPendingFigure('capitalPropioInmovilizado', 'Capital propio inmovilizado', msg);
+        addPendingFigure('capitalPropioDesembolsado', 'Capital propio desembolsado', msg);
+        addPendingFigure('liquidacionAlSocio', 'Liquidación al socio', msg);
+        addPendingFigure('efectivoPropioNetoLiberable', 'Efectivo propio neto liberable hoy', msg);
+        addPendingFigure('comparacion30Dias', `Comparación estimada a ${validHorizon} días`, msg);
     }
     if (['consignacion', 'tercero'].includes(valuation.type)) {
-        addMissing('ownership_third_party', 'La unidad es de consignación/tercero sin capital propio inmovilizado verificable para reinversión.');
+        const msg = 'La unidad es de consignación/tercero sin capital propio inmovilizado verificable para reinversión.';
+        addMissing('ownership_third_party', msg);
+        addPendingFigure('efectivoPropioNetoLiberable', 'Efectivo propio neto liberable hoy', msg);
+        addPendingFigure('comparacion30Dias', `Comparación estimada a ${validHorizon} días`, msg);
     }
 
     // 3. Exit price source & target valuation currency
@@ -460,13 +522,21 @@ export function calculateStockOpportunityCost({
     const currency = normalizeCurrency(exitInfo.currency || valuation.askingCurrency || valuation.purchaseCurrency || 'ARS');
 
     if (!exitInfo.hasExitPrice) {
-        addMissing('exitPrice', exitInfo.warning || 'Falta precio de salida (oferta vigente o precio publicado).');
+        const msg = exitInfo.warning || 'Falta precio de salida (oferta vigente o precio publicado).';
+        addMissing('exitPrice', msg);
+        addPendingFigure('efectivoPropioNetoLiberable', 'Efectivo propio neto liberable hoy', msg);
+        addPendingFigure('comparacion30Dias', `Comparación estimada a ${validHorizon} días`, msg);
     }
 
-    // 4. Historical total cost & own immobilized capital in target currency (each expense counted ONCE)
+    // 4. Historical total cost, own immobilized capital, disbursed capital, and enforceable purchase debt
     for (const issue of valuation.missingFields) {
         if (issue.scope === 'cost') {
             addMissing(issue.field, issue.message);
+            if (issue.field === 'capitalAgreement' || /agencyPercentage/.test(issue.field)) {
+                addPendingFigure('capitalPropioInmovilizado', 'Capital propio inmovilizado', issue.message);
+                addPendingFigure('liquidacionAlSocio', 'Liquidación al socio', issue.message);
+                addPendingFigure('efectivoPropioNetoLiberable', 'Efectivo propio neto liberable hoy', issue.message);
+            }
         }
     }
 
@@ -474,7 +544,13 @@ export function calculateStockOpportunityCost({
     let ownHistoricalCapital = null;
     let partnerHistoricalCapital = null;
     let acquisitionCostConverted = null;
+    let ownAcquisitionCostConverted = null;
     let vehicleExpensesConverted = null;
+    let ownVehicleExpensesConverted = null;
+    let ownDisbursedCapital = null;
+    let enforceablePurchaseDebt = 0;
+    let purchasePaymentStatus = 'historico';
+    let purchaseDebtReady = true;
 
     if (valuation.costComplete && valuation.hasCost) {
         acquisitionCostConverted = convertAmount(valuation.purchase, valuation.purchaseCurrency, currency, validRate);
@@ -490,7 +566,10 @@ export function calculateStockOpportunityCost({
         for (const row of valuation.costRows) {
             if (!row.currency || !row.allocationComplete) {
                 conversionOk = false;
-                addMissing('costAllocation', 'Existen costos sin moneda o sin asignación completa entre AutoSporting y el socio.');
+                const msg = 'Existen costos sin moneda o sin asignación completa entre AutoSporting y el socio.';
+                addMissing('costAllocation', msg);
+                addPendingFigure('capitalPropioInmovilizado', 'Capital propio inmovilizado', msg);
+                addPendingFigure('liquidacionAlSocio', 'Liquidación al socio', msg);
                 break;
             }
             const rowTotal = convertAmount(row.total, row.currency, currency, validRate);
@@ -511,6 +590,35 @@ export function calculateStockOpportunityCost({
             ownHistoricalCapital = ownAccum;
             partnerHistoricalCapital = partnerAccum;
             vehicleExpensesConverted = roundMoney(Math.max(0, totalHistoricalCost - acquisitionCostConverted));
+            ownAcquisitionCostConverted = valuation.acquisitionSplit?.own !== null && valuation.acquisitionSplit?.own !== undefined
+                ? convertAmount(valuation.acquisitionSplit.own, valuation.purchaseCurrency, currency, validRate)
+                : null;
+            ownVehicleExpensesConverted = ownAcquisitionCostConverted !== null
+                ? roundMoney(Math.max(0, ownHistoricalCapital - ownAcquisitionCostConverted))
+                : 0;
+
+            // Distinguish historical cost vs disbursed own capital vs enforceable purchase debt
+            if (purchasePayment && !purchasePayment.isHistorical && !purchasePayment.calculationPending) {
+                purchasePaymentStatus = purchasePayment.status;
+                const debtCur = stockCurrency(purchasePayment.currency) || valuation.purchaseCurrency || currency;
+                const debtConv = convertAmount(purchasePayment.pendingDebt || 0, debtCur, currency, validRate);
+                const paidConv = convertAmount(purchasePayment.amountPaid || 0, debtCur, currency, validRate);
+                if (debtConv === null || paidConv === null) {
+                    purchaseDebtReady = false;
+                    const msg = `Falta tipo de cambio registrado en el CRM para convertir la deuda de compra de ${debtCur} a ${currency}.`;
+                    addMissing('exchangeRate.purchaseDebt', msg);
+                    addPendingFigure('capitalPropioDesembolsado', 'Capital propio desembolsado', msg);
+                    addPendingFigure('efectivoPropioNetoLiberable', 'Efectivo propio neto liberable hoy', msg);
+                } else {
+                    enforceablePurchaseDebt = Math.max(0, debtConv);
+                    // Own disbursed capital = purchase amount actually paid + own vehicle expenses
+                    ownDisbursedCapital = roundMoney(Math.min(ownAcquisitionCostConverted ?? paidConv, paidConv) + ownVehicleExpensesConverted);
+                }
+            } else {
+                purchasePaymentStatus = purchasePayment?.status === 'conciliacion_pendiente' ? 'historico' : (purchasePayment?.status || 'historico');
+                enforceablePurchaseDebt = 0;
+                ownDisbursedCapital = ownHistoricalCapital;
+            }
         }
     }
 
@@ -544,10 +652,10 @@ export function calculateStockOpportunityCost({
         addMissing('commission', exitCommission.reason);
     }
 
-    // Check cross-currency trade-ins / financing on draftSale if any
+    // Convert trade-ins / financing on draftSale if any
     let excludedTradeIns = exitInfo.tradeInsAmount || 0;
     let excludedPendingInstallments = exitInfo.pendingInstallmentsAmount || 0;
-    if (draftSale && exitInfo.sourceType === 'oferta_vigente_borrador') {
+    if (draftSale && ['oferta_vigente_borrador_con_sena', 'estimacion_borrador_interno'].includes(exitInfo.sourceType)) {
         let convertedTradeIns = 0;
         for (const [idx, t] of (draftSale.tradeIns || []).entries()) {
             const tVal = Math.max(0, Number(t.estimatedValue) || 0);
@@ -562,12 +670,14 @@ export function calculateStockOpportunityCost({
         excludedTradeIns = convertedTradeIns;
     }
 
-    // 6. Net liberatable own cash if sold today (after expenses, commission, partner settlement,
-    //    and strictly excluding pending installments and trade-in vehicles received)
+    // 6. Net liberatable own cash if sold today (after sale expenses, commission, partner settlement,
+    //    enforceable purchase debt, and strictly excluding pending installments and trade-in vehicles received)
     let sellTodaySummary = null;
     const canEvaluateSaleToday = exitInfo.hasExitPrice
         && totalHistoricalCost !== null
         && ownHistoricalCapital !== null
+        && ownDisbursedCapital !== null
+        && purchaseDebtReady
         && saleExpensesOk
         && exitCommission.ok
         && valuation.ownershipKnown
@@ -598,20 +708,50 @@ export function calculateStockOpportunityCost({
             const agencyProfitShare = profitCalc.agencyNetProfit;
             const partnerProfitShare = profitCalc.investorProfitShare;
 
-            // Partner settlement on sale = partner invested capital + partner share of net profit (floored at 0)
             const partnerSettlement = ownership.partnerPct > 0
                 ? Math.max(0, roundMoney(partnerHistoricalCapital + partnerProfitShare))
                 : 0;
 
-            // Total own net value generated by selling today (before separating non-cash proceeds)
-            const ownNetSaleValue = roundMoney(ownHistoricalCapital + agencyProfitShare);
+            // Own economic net equity realized on sale AFTER settling partner and enforceable purchase debt
+            const ownNetSaleValueBeforeDebt = roundMoney(ownHistoricalCapital + agencyProfitShare);
+            const ownNetSaleValue = roundMoney(ownNetSaleValueBeforeDebt - enforceablePurchaseDebt);
 
-            // Cash collected today strictly excludes trade-ins received and pending installments
             const totalExcludedNonCash = roundMoney(excludedTradeIns + excludedPendingInstallments);
             const grossCashCollectedToday = Math.max(0, roundMoney(exitInfo.exitPrice - totalExcludedNonCash));
             const cashAfterSaleCosts = Math.max(0, roundMoney(grossCashCollectedToday - saleExpensesTotal - exitCommission.amount));
-            const netOwnReinvestableCash = Math.max(0, roundMoney(cashAfterSaleCosts - partnerSettlement));
-            const nonCashOwnResidual = Math.max(0, roundMoney(ownNetSaleValue - netOwnReinvestableCash));
+
+            // If a shared unit is sold with trade-in or financing and NO settlement split rule is registered,
+            // do NOT guess whether the partner collects cash-first or proportionally -> mark cash figure pending!
+            const missingPartnerNonCashRule = ownership.partnerPct > 0
+                && totalExcludedNonCash > 0
+                && !['cash_first', 'proportional'].includes(partnerCashSettlementRule);
+
+            let netOwnReinvestableCash = null;
+            let nonCashOwnResidual = null;
+            let nonCashBreakdown = { pendingInstallments: 0, receivedTradeIn: 0 };
+
+            if (missingPartnerNonCashRule) {
+                const msg = 'Falta definir el acuerdo de reparto de efectivo vs. cuotas/permuta con el socio para determinar el efectivo propio reinvertible.';
+                addMissing('partnerNonCashSplit', msg);
+                addPendingFigure('efectivoPropioNetoLiberable', 'Efectivo propio neto liberable hoy', msg);
+                addPendingFigure('comparacion30Dias', `Comparación estimada a ${validHorizon} días`, msg);
+            } else {
+                const partnerCashRequired = ownership.partnerPct > 0 && partnerCashSettlementRule === 'proportional'
+                    ? roundMoney(partnerSettlement * (grossCashCollectedToday / Math.max(1, exitInfo.exitPrice)))
+                    : partnerSettlement;
+
+                netOwnReinvestableCash = Math.max(0, roundMoney(cashAfterSaleCosts - partnerCashRequired - enforceablePurchaseDebt));
+                nonCashOwnResidual = Math.max(0, roundMoney(ownNetSaleValue - netOwnReinvestableCash));
+
+                if (totalExcludedNonCash > 0 && nonCashOwnResidual > 0) {
+                    const tradeInShare = roundMoney(nonCashOwnResidual * (excludedTradeIns / totalExcludedNonCash));
+                    const installmentsShare = roundMoney(nonCashOwnResidual - tradeInShare);
+                    nonCashBreakdown = {
+                        receivedTradeIn: tradeInShare,
+                        pendingInstallments: installmentsShare
+                    };
+                }
+            }
 
             sellTodaySummary = {
                 currency,
@@ -625,10 +765,12 @@ export function calculateStockOpportunityCost({
                 saleExpensesTotal,
                 commissionAmount: exitCommission.amount,
                 commissionLabel: exitCommission.label,
+                enforceablePurchaseDebt,
                 netSaleProfit,
                 agencyProfitShare,
                 partnerProfitShare,
                 partnerSettlement,
+                ownNetSaleValueBeforeDebt,
                 ownNetSaleValue,
                 excludedFromReinvestableCash: {
                     tradeInsAmount: excludedTradeIns,
@@ -638,7 +780,10 @@ export function calculateStockOpportunityCost({
                 grossCashCollectedToday,
                 netOwnReinvestableCash,
                 nonCashOwnResidual,
-                differsFromHistoricalCost: roundMoney(netOwnReinvestableCash - ownHistoricalCapital) !== 0
+                nonCashBreakdown,
+                differsFromHistoricalCost: netOwnReinvestableCash !== null
+                    ? roundMoney(netOwnReinvestableCash - ownHistoricalCapital) !== 0
+                    : null
             };
         }
     }
@@ -646,22 +791,33 @@ export function calculateStockOpportunityCost({
     // 7. Comparable closed operations benchmark check
     const benchmark = comparableBenchmark && comparableBenchmark.sufficient ? comparableBenchmark : null;
     if (!benchmark) {
-        addMissing(
-            'comparableHistory',
-            comparableBenchmark?.missingReason || `Falta historial suficiente de operaciones cerradas comparables en ${currency} (mínimo ${MIN_COMPARABLE_CASES} casos).`
-        );
+        const msg = comparableBenchmark?.missingReason || `Falta historial suficiente de operaciones cerradas comparables en ${currency} (mínimo ${MIN_COMPARABLE_CASES} casos).`;
+        addMissing('comparableHistory', msg);
+        addPendingFigure('comparacion30Dias', `Comparación estimada a ${validHorizon} días`, msg);
     }
 
-    // Pending purchase debt disclosure (transparent note; not double-counted)
-    const pendingPurchaseDebt = Number(vehicle?.purchasePaymentState?.pendingDebt) > 0
-        ? {
-            amount: roundMoney(Number(vehicle.purchasePaymentState.pendingDebt)),
-            currency: stockCurrency(vehicle.purchasePaymentState.currency) || currency
-        }
-        : null;
+    const holdingCostInfo = resolveHoldingCostInfo(incrementalHoldingCost, currency, validHorizon);
 
-    // If any indispensable reference is missing, return explicit "Datos insuficientes"
-    if (missingData.length > 0 || !sellTodaySummary || !benchmark) {
+    const capitalSummary = {
+        currency,
+        acquisitionCost: acquisitionCostConverted,
+        ownAcquisitionCost: ownAcquisitionCostConverted,
+        vehicleExpensesTotal: vehicleExpensesConverted,
+        ownVehicleExpenses: ownVehicleExpensesConverted,
+        totalHistoricalCost,
+        ownHistoricalCapital,
+        ownDisbursedCapital,
+        partnerHistoricalCapital,
+        enforceablePurchaseDebt: purchaseDebtReady ? enforceablePurchaseDebt : null,
+        purchasePaymentStatus,
+        hasPurchaseDebt: Boolean(purchaseDebtReady && enforceablePurchaseDebt > 0),
+        pendingPurchaseDebt: purchaseDebtReady && enforceablePurchaseDebt > 0
+            ? { amount: enforceablePurchaseDebt, currency }
+            : null
+    };
+
+    // If any indispensable reference is missing, return explicit "Datos insuficientes" + pendingFigures
+    if (missingData.length > 0 || !sellTodaySummary || sellTodaySummary.netOwnReinvestableCash === null || !benchmark) {
         return {
             status: 'insufficient_data',
             statusLabel: 'Datos insuficientes',
@@ -671,15 +827,7 @@ export function calculateStockOpportunityCost({
             currency,
             stockDays,
             ownership,
-            capital: {
-                currency,
-                acquisitionCost: acquisitionCostConverted,
-                vehicleExpensesTotal: vehicleExpensesConverted,
-                totalHistoricalCost,
-                ownHistoricalCapital,
-                partnerHistoricalCapital,
-                pendingPurchaseDebt
-            },
+            capital: capitalSummary,
             exitPrice: {
                 amount: exitInfo.exitPrice,
                 currency,
@@ -690,6 +838,7 @@ export function calculateStockOpportunityCost({
             },
             sellToday: sellTodaySummary,
             benchmark: comparableBenchmark || null,
+            holdingCostInfo,
             holdScenario: null,
             reinvestScenario: null,
             comparison: compareOpportunityScenarios({
@@ -699,11 +848,12 @@ export function calculateStockOpportunityCost({
                 horizonDays: validHorizon
             }),
             missingData,
+            pendingFigures,
             assumptions: []
         };
     }
 
-    // 8. Scenario A: Hold the vehicle through Day 30 (same currency & same valuation criterion)
+    // 8. Scenario A: Hold the vehicle through Day 30 (same currency, same valuation & equity criterion)
     const holdPriceRaw = safeNumber(customHoldPrice);
     const holdValuationPrice = (holdPriceRaw !== null && holdPriceRaw > 0 && holdPriceRaw <= MAX_MONEY)
         ? roundMoney(holdPriceRaw)
@@ -725,9 +875,9 @@ export function calculateStockOpportunityCost({
         investorPercentage: valuation.investorPct
     });
 
-    const holdOwnHoldingCost = Math.max(0, roundMoney(Number(incrementalHoldingCost) || 0));
-    const holdOwnNetRealizableValue = roundMoney(ownHistoricalCapital + holdProfitCalc.agencyNetProfit);
-    const holdFinalOwnNetValue = roundMoney(holdOwnNetRealizableValue - holdOwnHoldingCost);
+    const holdOwnNetBeforeDebt = roundMoney(ownHistoricalCapital + holdProfitCalc.agencyNetProfit);
+    const holdOwnNetRealizableValue = roundMoney(holdOwnNetBeforeDebt - enforceablePurchaseDebt);
+    const holdFinalOwnNetValue = roundMoney(holdOwnNetRealizableValue - holdingCostInfo.appliedInCalculation);
 
     const holdScenario = {
         key: 'hold',
@@ -741,7 +891,9 @@ export function calculateStockOpportunityCost({
         partnerParticipationPct: ownership.partnerPct,
         projectedSaleExpenses: saleExpensesTotal,
         projectedCommission: holdCommission.ok ? holdCommission.amount : 0,
-        incrementalHoldingCost: holdOwnHoldingCost,
+        enforceablePurchaseDebt,
+        incrementalHoldingCost: holdingCostInfo.amount,
+        holdingCostInfo,
         hasUnsoldVehicleAtHorizon: true,
         cashAtHorizon: 0,
         unsoldVehicleOwnNetValueAtHorizon: holdFinalOwnNetValue,
@@ -762,7 +914,6 @@ export function calculateStockOpportunityCost({
     const medianMarginRatio = benchmark.medianMarginOnCostPct / 100;
     const medianRotationDays = Math.max(1, benchmark.medianRotationDays);
 
-    // Single reinvestment cycle profit applying replacement operation's participation
     const fullTurnTotalProfit = roundMoney(replacementTotalCapital * medianMarginRatio);
     const fullTurnOwnProfit = roundMoney(fullTurnTotalProfit * (reinvestAgencyPct / 100));
 
@@ -773,26 +924,30 @@ export function calculateStockOpportunityCost({
         : 0;
 
     let reinvestCashAtHorizon = 0;
-    let reinvestUnsoldVehicleNetValue = 0;
-    let reinvestHasUnsoldVehicle = false;
+    let reinvestUnsoldReplacementValue = 0;
+    let reinvestHasUnsoldReplacement = false;
 
     if (reinvestableCash <= 0) {
         reinvestCashAtHorizon = 0;
-        reinvestUnsoldVehicleNetValue = 0;
-        reinvestHasUnsoldVehicle = false;
+        reinvestUnsoldReplacementValue = 0;
+        reinvestHasUnsoldReplacement = false;
     } else if (completesWithinHorizon) {
         reinvestCashAtHorizon = roundMoney(reinvestableCash + expectedOwnProfitAtHorizon);
-        reinvestUnsoldVehicleNetValue = 0;
-        reinvestHasUnsoldVehicle = false;
+        reinvestUnsoldReplacementValue = 0;
+        reinvestHasUnsoldReplacement = false;
     } else {
-        // Replacement vehicle is still unsold at Day 30 -> strictly separate estimated vehicle net value from cash ($0)
         reinvestCashAtHorizon = 0;
-        reinvestUnsoldVehicleNetValue = roundMoney(reinvestableCash + expectedOwnProfitAtHorizon);
-        reinvestHasUnsoldVehicle = true;
+        reinvestUnsoldReplacementValue = roundMoney(reinvestableCash + expectedOwnProfitAtHorizon);
+        reinvestHasUnsoldReplacement = true;
     }
 
+    const receivedTradeInValue = sellTodaySummary.nonCashBreakdown.receivedTradeIn || 0;
+    const pendingInstallmentsValue = sellTodaySummary.nonCashBreakdown.pendingInstallments || 0;
+    const totalUnsoldVehicleOwnNetValue = roundMoney(reinvestUnsoldReplacementValue + receivedTradeInValue);
+    const hasUnsoldVehicleAtHorizon = reinvestHasUnsoldReplacement || receivedTradeInValue > 0;
+
     const reinvestFinalOwnNetValue = roundMoney(
-        reinvestCashAtHorizon + reinvestUnsoldVehicleNetValue + sellTodaySummary.nonCashOwnResidual
+        reinvestCashAtHorizon + totalUnsoldVehicleOwnNetValue + pendingInstallmentsValue
     );
 
     const reinvestScenario = {
@@ -809,10 +964,14 @@ export function calculateStockOpportunityCost({
         realizedHorizonFractionPct: roundMoney(realizedFraction * 100),
         fullTurnOwnProfit,
         expectedOwnProfitAtHorizon,
-        hasUnsoldVehicleAtHorizon: reinvestHasUnsoldVehicle,
+        hasUnsoldVehicleAtHorizon,
         cashAtHorizon: reinvestCashAtHorizon,
-        unsoldVehicleOwnNetValueAtHorizon: reinvestUnsoldVehicleNetValue,
+        unsoldReplacementVehicleOwnNetValue: reinvestUnsoldReplacementValue,
+        receivedTradeInOwnNetValue: receivedTradeInValue,
+        pendingInstallmentsOwnValue: pendingInstallmentsValue,
+        unsoldVehicleOwnNetValueAtHorizon: totalUnsoldVehicleOwnNetValue,
         nonCashFromOriginalSale: sellTodaySummary.nonCashOwnResidual,
+        nonCashBreakdown: sellTodaySummary.nonCashBreakdown,
         finalOwnNetValue: reinvestFinalOwnNetValue
     };
 
@@ -830,25 +989,20 @@ export function calculateStockOpportunityCost({
         `Participación en la reinversión comparable: AutoSporting ${reinvestAgencyPct}%${reinvestPartnerPct > 0 ? ` / Socio ${reinvestPartnerPct}%` : ''} (una única rotación).`,
         `Referencia histórica comparable: ${benchmark.segmentLabel}, ${benchmark.sampleSize} operaciones cerradas (${benchmark.periodStart} a ${benchmark.periodEnd}), mediana de margen propio ${benchmark.medianMarginOnCostPct}% y mediana de rotación ${benchmark.medianRotationDays} días.`,
         exitInfo.isVerifiedOffer
-            ? `Precio de salida basado en ${exitInfo.sourceLabel}.`
-            : `Precio de salida basado en ${exitInfo.sourceLabel}; el precio publicado no garantiza cierre inmediato a ese valor.`,
+            ? `Precio de salida respaldado por oferta vigente del cliente (${exitInfo.sourceLabel}).`
+            : `Precio de salida tomado como estimación (${exitInfo.sourceLabel}); no acredita una oferta vigente aceptada por el cliente.`,
         `Cada gasto (compra/toma, taller, gastos comerciales y comisión) se descuenta una sola vez.`,
+        enforceablePurchaseDebt > 0
+            ? `Deuda de compra exigible de ${currency} ${enforceablePurchaseDebt.toLocaleString('es-AR', { maximumFractionDigits: 2 })} descontada del efectivo disponible al vender y del patrimonio neto al mantener (capital propio desembolsado: ${currency} ${ownDisbursedCapital.toLocaleString('es-AR', { maximumFractionDigits: 2 })} vs. costo histórico propio: ${currency} ${ownHistoricalCapital.toLocaleString('es-AR', { maximumFractionDigits: 2 })}).`
+            : 'Sin deuda de compra exigible registrada sobre la unidad.',
         sellTodaySummary.excludedFromReinvestableCash.totalExcluded > 0
-            ? `Se excluyeron del efectivo reinvertible cuotas pendientes y/o permutas recibidas por ${currency} ${sellTodaySummary.excludedFromReinvestableCash.totalExcluded.toLocaleString('es-AR', { maximumFractionDigits: 2 })}.`
+            ? `Se excluyeron del efectivo reinvertible cuotas pendientes y/o permutas recibidas por ${currency} ${sellTodaySummary.excludedFromReinvestableCash.totalExcluded.toLocaleString('es-AR', { maximumFractionDigits: 2 })}; el valor propio final asume que conservan su valor nominal.`
             : 'No se incluyen cuotas pendientes ni vehículos recibidos en permuta dentro del efectivo reinvertible.',
-        holdOwnHoldingCost > 0
-            ? `Gasto incremental explícito de mantenimiento a ${validHorizon} días considerado: ${currency} ${holdOwnHoldingCost.toLocaleString('es-AR', { maximumFractionDigits: 2 })}.`
-            : `Gastos incrementales de mantenimiento en ${validHorizon} días: ${currency} 0 (no se inventan costos fijos no cargados por unidad).`,
-        reinvestHasUnsoldVehicle
+        `Gastos de mantenimiento en ${validHorizon} días: ${holdingCostInfo.label}.`,
+        reinvestHasUnsoldReplacement
             ? `Al día ${validHorizon}, la unidad de reemplazo sigue en stock (rotación mediana ${medianRotationDays} días > ${validHorizon} días): su valor neto estimado se separa del efectivo libre ($0).`
-            : `Con rotación mediana de ${medianRotationDays} días (≤ ${validHorizon} días), la reinversión única se estima convertida en efectivo al día ${validHorizon}.`
+            : `Con rotación mediana de ${medianRotationDays} días (≤ ${validHorizon} días), el capital reinvertido se estima convertido en efectivo al día ${validHorizon}.`
     ];
-
-    if (pendingPurchaseDebt) {
-        assumptions.push(
-            `Dato pendiente de revisión: la unidad registra deuda de compra pendiente por ${pendingPurchaseDebt.currency} ${pendingPurchaseDebt.amount.toLocaleString('es-AR', { maximumFractionDigits: 2 })}; confirmar si se cancela al momento de la venta.`
-        );
-    }
 
     return {
         status: 'ready',
@@ -859,15 +1013,7 @@ export function calculateStockOpportunityCost({
         currency,
         stockDays,
         ownership,
-        capital: {
-            currency,
-            acquisitionCost: acquisitionCostConverted,
-            vehicleExpensesTotal: vehicleExpensesConverted,
-            totalHistoricalCost,
-            ownHistoricalCapital,
-            partnerHistoricalCapital,
-            pendingPurchaseDebt
-        },
+        capital: capitalSummary,
         exitPrice: {
             amount: exitInfo.exitPrice,
             currency,
@@ -878,10 +1024,12 @@ export function calculateStockOpportunityCost({
         },
         sellToday: sellTodaySummary,
         benchmark,
+        holdingCostInfo,
         holdScenario,
         reinvestScenario,
         comparison,
         missingData: [],
+        pendingFigures: [],
         assumptions
     };
 }

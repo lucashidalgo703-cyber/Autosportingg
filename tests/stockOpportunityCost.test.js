@@ -67,8 +67,9 @@ test('cálculo completo de unidad reproduce exactamente $10.700.000 vs $10.400.0
         exitOffer: {
             price: 10000000,
             currency: 'ARS',
+            isVerifiedOffer: true,
             sourceType: 'oferta_vigente_reserva',
-            sourceLabel: 'Oferta vigente (Reserva activa)'
+            sourceLabel: 'Oferta vigente (Reserva activa con seña)'
         },
         comparableBenchmark: benchmarkFavorReinvest
     });
@@ -97,8 +98,9 @@ test('cálculo completo de unidad reproduce exactamente $10.700.000 vs $10.400.0
         exitOffer: {
             price: 10000000,
             currency: 'ARS',
+            isVerifiedOffer: true,
             sourceType: 'oferta_vigente_reserva',
-            sourceLabel: 'Oferta vigente (Reserva activa)'
+            sourceLabel: 'Oferta vigente (Reserva activa con seña)'
         },
         comparableBenchmark: benchmarkFavorHold
     });
@@ -287,15 +289,258 @@ test('historial insuficiente (< 3 operaciones cerradas comparables) devuelve dat
     assert.ok(res.missingData.some((m) => m.field === 'comparableHistory' && /mínimo requerido: 3/i.test(m.message)));
 });
 
-test('permisos: solo propietario y perfiles con costos/ganancias acceden; rol vendedor bloqueado incluso con grants legacy', () => {
+test('permisos: acceso estrictamente reservado al propietario (owner); admin, ventas, gestoría, administrativo y solo lectura bloqueados', () => {
     assert.equal(canReadStockOpportunityCost({ role: ROLES.OWNER }), true);
-    assert.equal(canReadStockOpportunityCost({ role: ROLES.ADMIN }), true);
+    assert.equal(canReadStockOpportunityCost({ role: ROLES.ADMIN }), false);
+    assert.equal(canReadStockOpportunityCost({ role: ROLES.ADMIN, permissions: [PERMISSIONS.STOCK_READ, PERMISSIONS.FINANZAS_READ, PERMISSIONS.RENTABILIDAD_READ] }), false);
     assert.equal(canReadStockOpportunityCost({ role: ROLES.VENTAS }), false);
     assert.equal(canReadStockOpportunityCost({
         role: ROLES.VENTAS,
         permissions: [PERMISSIONS.STOCK_READ, PERMISSIONS.FINANZAS_READ, PERMISSIONS.RENTABILIDAD_READ]
     }), false);
     assert.equal(canReadStockOpportunityCost({ role: ROLES.GESTORIA_CONTABILIDAD }), false);
+    assert.equal(canReadStockOpportunityCost({ role: ROLES.ADMINISTRATIVO }), false);
     assert.equal(canReadStockOpportunityCost({ role: ROLES.SOLO_LECTURA }), false);
     assert.equal(canReadStockOpportunityCost(null), false);
+});
+
+test('venta de $10 M con $6 M al contado y $4 M por cobrar (sin gastos, deudas ni rendimiento) deja $6 M reinvertibles y $10 M de valor propio final; equivalente con permuta', () => {
+    const vehicle = {
+        brand: 'Toyota',
+        name: 'Etios',
+        vehicleType: 'Auto',
+        year: 2022,
+        price: 10000000,
+        currency: 'ARS',
+        purchasePrice: 8000000,
+        purchaseCurrency: 'ARS',
+        agencyOwned: true,
+        expenses: [],
+        createdAt: '2026-10-10T12:00:00Z'
+    };
+
+    const zeroReturnBenchmark = summarizeComparableOperations([
+        { currency: 'ARS', vehicleType: 'Auto', saleDate: '2026-09-10', daysToSell: 25, ownCapital: 6000000, ownNetProfit: 0, salePrice: 6000000 },
+        { currency: 'ARS', vehicleType: 'Auto', saleDate: '2026-10-10', daysToSell: 30, ownCapital: 6000000, ownNetProfit: 0, salePrice: 6000000 },
+        { currency: 'ARS', vehicleType: 'Auto', saleDate: '2026-11-10', daysToSell: 28, ownCapital: 6000000, ownNetProfit: 0, salePrice: 6000000 }
+    ], { currency: 'ARS', vehicleType: 'Auto', targetValue: 10000000 });
+
+    // Caso A: $6M contado + $4M crédito por cobrar
+    const creditSale = calculateStockOpportunityCost({
+        vehicle,
+        draftSale: {
+            _id: '507f1f77bcf86cd799439021',
+            salePrice: 10000000,
+            saleCurrency: 'ARS',
+            saleExpenses: [],
+            commissionSettings: { mode: 'fixed', extraAmount: 0 },
+            tradeIns: [],
+            financingDetails: { hasFinancing: true, financedBalance: 4000000 }
+        },
+        comparableBenchmark: zeroReturnBenchmark
+    });
+
+    assert.equal(creditSale.status, 'ready');
+    assert.equal(creditSale.sellToday.netOwnReinvestableCash, 6000000);
+    assert.equal(creditSale.reinvestScenario.reinvestableOwnCashDeployed, 6000000);
+    assert.equal(creditSale.reinvestScenario.cashAtHorizon, 6000000);
+    assert.equal(creditSale.reinvestScenario.pendingInstallmentsOwnValue, 4000000);
+    assert.equal(creditSale.reinvestScenario.receivedTradeInOwnNetValue, 0);
+    assert.equal(creditSale.reinvestScenario.finalOwnNetValue, 10000000);
+    assert.equal(creditSale.holdScenario.finalOwnNetValue, 10000000);
+    assert.equal(creditSale.comparison.difference, 0);
+
+    // Caso B: equivalente con permuta ($6M contado + $4M vehículo recibido en permuta)
+    const tradeInSale = calculateStockOpportunityCost({
+        vehicle,
+        draftSale: {
+            _id: '507f1f77bcf86cd799439022',
+            salePrice: 10000000,
+            saleCurrency: 'ARS',
+            saleExpenses: [],
+            commissionSettings: { mode: 'fixed', extraAmount: 0 },
+            tradeIns: [{ brand: 'Fiat', model: 'Mobi', year: 2021, estimatedValue: 4000000, currency: 'ARS' }],
+            financingDetails: { hasFinancing: false }
+        },
+        comparableBenchmark: zeroReturnBenchmark
+    });
+
+    assert.equal(tradeInSale.status, 'ready');
+    assert.equal(tradeInSale.sellToday.netOwnReinvestableCash, 6000000);
+    assert.equal(tradeInSale.reinvestScenario.reinvestableOwnCashDeployed, 6000000);
+    assert.equal(tradeInSale.reinvestScenario.cashAtHorizon, 6000000);
+    assert.equal(tradeInSale.reinvestScenario.receivedTradeInOwnNetValue, 4000000);
+    assert.equal(tradeInSale.reinvestScenario.unsoldVehicleOwnNetValueAtHorizon, 4000000);
+    assert.equal(tradeInSale.reinvestScenario.hasUnsoldVehicleAtHorizon, true);
+    assert.equal(tradeInSale.reinvestScenario.finalOwnNetValue, 10000000);
+    assert.equal(tradeInSale.holdScenario.finalOwnNetValue, 10000000);
+    assert.equal(tradeInSale.comparison.difference, 0);
+});
+
+test('deuda de compra distingue costo histórico, capital propio desembolsado y efectivo disponible después de pagos exigibles', () => {
+    const vehicleWithDebt = {
+        brand: 'Volkswagen',
+        name: 'Taos',
+        vehicleType: 'SUV',
+        year: 2023,
+        price: 11000000,
+        currency: 'ARS',
+        purchasePrice: 10000000,
+        purchaseCurrency: 'ARS',
+        agencyOwned: true,
+        expenses: [{ concept: 'Estética', amount: 500000, currency: 'ARS', paidBy: 'agency' }],
+        purchasePaymentState: {
+            modality: 'pago_parcial',
+            status: 'parcial',
+            totalCost: 10000000,
+            amountPaid: 6000000,
+            pendingDebt: 4000000,
+            currency: 'ARS'
+        },
+        createdAt: '2026-10-01T12:00:00Z'
+    };
+
+    const benchmark10 = summarizeComparableOperations([
+        { currency: 'ARS', vehicleType: 'SUV', saleDate: '2026-09-10', daysToSell: 25, ownCapital: 7000000, ownNetProfit: 700000, salePrice: 7700000 },
+        { currency: 'ARS', vehicleType: 'SUV', saleDate: '2026-10-10', daysToSell: 30, ownCapital: 7000000, ownNetProfit: 700000, salePrice: 7700000 },
+        { currency: 'ARS', vehicleType: 'SUV', saleDate: '2026-11-10', daysToSell: 28, ownCapital: 7000000, ownNetProfit: 700000, salePrice: 7700000 }
+    ], { currency: 'ARS', vehicleType: 'SUV', targetValue: 11000000 });
+
+    const res = calculateStockOpportunityCost({
+        vehicle: vehicleWithDebt,
+        comparableBenchmark: benchmark10
+    });
+
+    assert.equal(res.status, 'ready');
+    // Costo histórico propio = 10.000.000 + 500.000 = 10.500.000
+    assert.equal(res.capital.ownHistoricalCapital, 10500000);
+    // Capital propio desembolsado = 6.000.000 (pagado) + 500.000 (gasto) = 6.500.000
+    assert.equal(res.capital.ownDisbursedCapital, 6500000);
+    // Deuda de compra exigible = 4.000.000
+    assert.equal(res.capital.enforceablePurchaseDebt, 4000000);
+    // Efectivo disponible hoy tras pago exigible = 11.000.000 - 4.000.000 = 7.000.000 (= 6.500.000 desembolsado + 500.000 ganancia)
+    assert.equal(res.sellToday.netOwnReinvestableCash, 7000000);
+    // Patrimonio neto al mantener tras deuda exigible = 7.000.000; al reinvertir 7.000.000 al 10% = 7.700.000 -> ventaja +700.000
+    assert.equal(res.holdScenario.finalOwnNetValue, 7000000);
+    assert.equal(res.reinvestScenario.finalOwnNetValue, 7700000);
+    assert.equal(res.comparison.difference, 700000);
+});
+
+test('operación con socio sin dato de reparto indica qué cifras quedan pendientes (participación faltante y reparto mixto no pactado)', () => {
+    const benchmark = summarizeComparableOperations([
+        { currency: 'ARS', vehicleType: 'Auto', saleDate: '2026-09-10', daysToSell: 25, ownCapital: 8000000, ownNetProfit: 800000, salePrice: 8800000 },
+        { currency: 'ARS', vehicleType: 'Auto', saleDate: '2026-10-10', daysToSell: 28, ownCapital: 8000000, ownNetProfit: 800000, salePrice: 8800000 },
+        { currency: 'ARS', vehicleType: 'Auto', saleDate: '2026-11-10', daysToSell: 26, ownCapital: 8000000, ownNetProfit: 800000, salePrice: 8800000 }
+    ], { currency: 'ARS', vehicleType: 'Auto', targetValue: 10000000 });
+
+    // Caso 1: socio registrado sin porcentaje de reparto
+    const missingPct = calculateStockOpportunityCost({
+        vehicle: {
+            brand: 'Honda',
+            name: 'HR-V',
+            vehicleType: 'Auto',
+            year: 2022,
+            price: 10000000,
+            currency: 'ARS',
+            purchasePrice: 8500000,
+            purchaseCurrency: 'ARS',
+            jointOwnership: { hasPartner: true, partnerName: 'Socio Sin Porcentaje' },
+            createdAt: '2026-10-01T12:00:00Z'
+        },
+        comparableBenchmark: benchmark
+    });
+
+    assert.equal(missingPct.status, 'insufficient_data');
+    const pendingKeys1 = missingPct.pendingFigures.map((p) => p.figure);
+    assert.ok(pendingKeys1.includes('capitalPropioInmovilizado'));
+    assert.ok(pendingKeys1.includes('liquidacionAlSocio'));
+    assert.ok(pendingKeys1.includes('efectivoPropioNetoLiberable'));
+    assert.ok(pendingKeys1.includes('comparacion30Dias'));
+
+    // Caso 2: socio 70/30 en venta con permuta sin regla pactada de reparto efectivo vs permuta
+    const missingMixedRule = calculateStockOpportunityCost({
+        vehicle: {
+            brand: 'Honda',
+            name: 'Civic',
+            vehicleType: 'Auto',
+            year: 2022,
+            price: 10000000,
+            currency: 'ARS',
+            purchasePrice: 8000000,
+            purchaseCurrency: 'ARS',
+            agencyOwned: true,
+            investor: { name: 'Socio Sur', percentage: 30 },
+            createdAt: '2026-10-01T12:00:00Z'
+        },
+        draftSale: {
+            _id: '507f1f77bcf86cd799439029',
+            salePrice: 10000000,
+            saleCurrency: 'ARS',
+            saleExpenses: [],
+            commissionSettings: { mode: 'fixed', extraAmount: 0 },
+            tradeIns: [{ brand: 'Fiat', model: 'Argo', year: 2020, estimatedValue: 4000000, currency: 'ARS' }],
+            financingDetails: { hasFinancing: false }
+        },
+        comparableBenchmark: benchmark
+    });
+
+    assert.equal(missingMixedRule.status, 'insufficient_data');
+    assert.equal(missingMixedRule.capital.ownHistoricalCapital, 5600000);
+    assert.equal(missingMixedRule.sellToday.netOwnReinvestableCash, null);
+    assert.ok(missingMixedRule.pendingFigures.some((p) => p.figure === 'efectivoPropioNetoLiberable'));
+    assert.ok(missingMixedRule.missingData.some((m) => m.field === 'partnerNonCashSplit'));
+});
+
+test('borrador interno sin seña NO es «oferta vigente», y gastos de mantenimiento desconocidos se distinguen de $0 real', () => {
+    const vehicle = {
+        brand: 'Renault',
+        name: 'Sandero',
+        vehicleType: 'Auto',
+        year: 2022,
+        price: 10000000,
+        currency: 'ARS',
+        purchasePrice: 8500000,
+        purchaseCurrency: 'ARS',
+        agencyOwned: true,
+        expenses: [],
+        createdAt: '2026-10-01T12:00:00Z'
+    };
+
+    const benchmark = summarizeComparableOperations([
+        { currency: 'ARS', vehicleType: 'Auto', saleDate: '2026-09-10', daysToSell: 25, ownCapital: 8000000, ownNetProfit: 800000, salePrice: 8800000 },
+        { currency: 'ARS', vehicleType: 'Auto', saleDate: '2026-10-10', daysToSell: 28, ownCapital: 8000000, ownNetProfit: 800000, salePrice: 8800000 },
+        { currency: 'ARS', vehicleType: 'Auto', saleDate: '2026-11-10', daysToSell: 26, ownCapital: 8000000, ownNetProfit: 800000, salePrice: 8800000 }
+    ], { currency: 'ARS', vehicleType: 'Auto', targetValue: 10000000 });
+
+    const withInternalDraft = calculateStockOpportunityCost({
+        vehicle,
+        draftSale: {
+            _id: '507f1f77bcf86cd799439030',
+            salePrice: 9800000,
+            saleCurrency: 'ARS',
+            depositAppliedAmount: 0,
+            saleExpenses: [],
+            commissionSettings: { mode: 'fixed', extraAmount: 0 },
+            tradeIns: [],
+            financingDetails: { hasFinancing: false }
+        },
+        comparableBenchmark: benchmark
+    });
+
+    assert.equal(withInternalDraft.exitPrice.isVerifiedOffer, false);
+    assert.equal(withInternalDraft.exitPrice.sourceType, 'estimacion_borrador_interno');
+    assert.match(withInternalDraft.exitPrice.warning, /no cuenta con reserva ni seña/i);
+
+    // Gastos de mantenimiento desconocidos (null) vs confirmados en $0
+    assert.equal(withInternalDraft.holdingCostInfo.status, 'unknown');
+    assert.equal(withInternalDraft.holdingCostInfo.amount, null);
+    assert.match(withInternalDraft.holdingCostInfo.label, /desconocido/i);
+
+    const withConfirmedZero = calculateStockOpportunityCost({
+        vehicle,
+        comparableBenchmark: benchmark,
+        incrementalHoldingCost: 0
+    });
+    assert.equal(withConfirmedZero.holdingCostInfo.status, 'verified_zero');
+    assert.equal(withConfirmedZero.holdingCostInfo.amount, 0);
 });

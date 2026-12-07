@@ -185,6 +185,18 @@ export default function VehicleOpportunityCostPanel({ vehicle }) {
                                 <p className="mb-0 mt-1 text-[11px] text-crm-fg-muted">
                                     Costo histórico propio · {ownership?.label || 'Participación por verificar'}
                                 </p>
+                                {capital?.hasPurchaseDebt && (
+                                    <div className="mt-2 space-y-0.5 border-t border-crm-border pt-1.5 text-[11px]">
+                                        <div className="flex justify-between gap-2 text-crm-fg">
+                                            <span>Desembolsado propio:</span>
+                                            <strong className="tabular-nums text-white">{formatMoney(capital.ownDisbursedCapital, currency)}</strong>
+                                        </div>
+                                        <div className="flex justify-between gap-2 text-amber-300">
+                                            <span>Deuda de compra exigible:</span>
+                                            <strong className="tabular-nums">{formatMoney(capital.enforceablePurchaseDebt, currency)}</strong>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
 
                             <div className="rounded-xl border border-crm-border bg-crm-bg p-3.5">
@@ -199,7 +211,7 @@ export default function VehicleOpportunityCostPanel({ vehicle }) {
                                 </p>
                                 <p className="mb-0 mt-1 text-[11px] text-crm-fg-muted">
                                     {sellToday
-                                        ? `Después de gastos (${formatMoney(sellToday.saleExpensesTotal + sellToday.commissionAmount, currency)}) y liquidación al socio (${formatMoney(sellToday.partnerSettlement, currency)}).`
+                                        ? `Después de gastos (${formatMoney(sellToday.saleExpensesTotal + sellToday.commissionAmount, currency)}), socio (${formatMoney(sellToday.partnerSettlement, currency)})${sellToday.enforceablePurchaseDebt > 0 ? ` y deuda exigible (${formatMoney(sellToday.enforceablePurchaseDebt, currency)})` : ''}.`
                                         : 'Requiere costo, participación y precio de salida.'}
                                 </p>
                             </div>
@@ -285,6 +297,18 @@ export default function VehicleOpportunityCostPanel({ vehicle }) {
                                         <li key={item.field}>{item.message}</li>
                                     ))}
                                 </ul>
+                                {Array.isArray(data.pendingFigures) && data.pendingFigures.length > 0 && (
+                                    <div className="mt-3 border-t border-amber-500/30 pt-2.5 text-xs text-amber-100">
+                                        <div className="font-bold text-amber-200">Cifras que quedan pendientes:</div>
+                                        <ul className="mb-0 mt-1 list-disc space-y-0.5 pl-5 text-[11px]">
+                                            {data.pendingFigures.map((pf) => (
+                                                <li key={pf.figure}>
+                                                    <strong>{pf.label}:</strong> {pf.reason}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                )}
                             </div>
                         ) : (
                             <>
@@ -375,6 +399,24 @@ export default function VehicleOpportunityCostPanel({ vehicle }) {
                                                     {formatMoney(holdScenario.valuationPrice, currency)} ({holdScenario.valuationBasis})
                                                 </dd>
                                             </div>
+                                            {holdScenario.enforceablePurchaseDebt > 0 && (
+                                                <div className="flex justify-between gap-2">
+                                                    <dt className="text-crm-fg-muted">Deuda de compra exigible</dt>
+                                                    <dd className="m-0 font-semibold tabular-nums text-amber-300">
+                                                        -{formatMoney(holdScenario.enforceablePurchaseDebt, currency)}
+                                                    </dd>
+                                                </div>
+                                            )}
+                                            <div className="flex justify-between gap-2">
+                                                <dt className="text-crm-fg-muted">Gastos de mantenimiento ({data.horizonDays} días)</dt>
+                                                <dd className={`m-0 text-right font-semibold ${
+                                                    holdScenario.holdingCostInfo?.status === 'unknown' ? 'text-amber-300' : 'text-crm-fg'
+                                                }`}>
+                                                    {holdScenario.holdingCostInfo?.status === 'unknown'
+                                                        ? 'Desconocido (distinto de $0 real)'
+                                                        : formatMoney(holdScenario.holdingCostInfo?.amount ?? 0, currency)}
+                                                </dd>
+                                            </div>
                                         </dl>
                                     </div>
 
@@ -413,11 +455,19 @@ export default function VehicleOpportunityCostPanel({ vehicle }) {
                                                     {formatMoney(reinvestScenario.reinvestableOwnCashDeployed, currency)}
                                                 </dd>
                                             </div>
-                                            {reinvestScenario.nonCashFromOriginalSale > 0 && (
+                                            {reinvestScenario.pendingInstallmentsOwnValue > 0 && (
                                                 <div className="flex justify-between gap-2">
-                                                    <dt className="text-crm-fg-muted">Saldo no efectivo (cuotas/permuta, sin reinvertir)</dt>
+                                                    <dt className="text-crm-fg-muted">Crédito / cuotas por cobrar (sin reinvertir)</dt>
                                                     <dd className="m-0 font-semibold tabular-nums text-crm-fg">
-                                                        {formatMoney(reinvestScenario.nonCashFromOriginalSale, currency)}
+                                                        {formatMoney(reinvestScenario.pendingInstallmentsOwnValue, currency)}
+                                                    </dd>
+                                                </div>
+                                            )}
+                                            {reinvestScenario.receivedTradeInOwnNetValue > 0 && (
+                                                <div className="flex justify-between gap-2">
+                                                    <dt className="text-crm-fg-muted">Permuta recibida incluida en vehículo sin vender</dt>
+                                                    <dd className="m-0 font-semibold tabular-nums text-amber-300">
+                                                        {formatMoney(reinvestScenario.receivedTradeInOwnNetValue, currency)}
                                                     </dd>
                                                 </div>
                                             )}

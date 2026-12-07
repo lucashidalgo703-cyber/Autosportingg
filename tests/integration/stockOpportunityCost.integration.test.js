@@ -6,13 +6,21 @@ const env = await bootIsolatedReplica();
 let passed = 0;
 
 try {
-    const { AdminUser, Car, Sale, Reservation } = env.models;
+    const { AdminUser, Car, Sale, Reservation, Quote, Client } = env.models;
 
     const ownerUser = await AdminUser.create({
         name: 'Propietario Test',
         email: 'owner.oppcost@autosporting.test',
         passwordHash: 'hash',
         role: 'owner',
+        active: true
+    });
+
+    const adminUser = await AdminUser.create({
+        name: 'Admin Test',
+        email: 'admin.oppcost@autosporting.test',
+        passwordHash: 'hash',
+        role: 'admin',
         active: true
     });
 
@@ -25,6 +33,22 @@ try {
         active: true
     });
 
+    const gestoriaUser = await AdminUser.create({
+        name: 'Gestoria Test',
+        email: 'gestoria.oppcost@autosporting.test',
+        passwordHash: 'hash',
+        role: 'gestoria_contabilidad',
+        active: true
+    });
+
+    const administrativoUser = await AdminUser.create({
+        name: 'Administrativo Test',
+        email: 'adminis.oppcost@autosporting.test',
+        passwordHash: 'hash',
+        role: 'administrativo',
+        active: true
+    });
+
     const readOnlyUser = await AdminUser.create({
         name: 'Solo Lectura Test',
         email: 'readonly.oppcost@autosporting.test',
@@ -34,7 +58,10 @@ try {
     });
 
     const ownerToken = (await createLoginSession(ownerUser)).token;
+    const adminToken = (await createLoginSession(adminUser)).token;
     const sellerToken = (await createLoginSession(sellerUser)).token;
+    const gestoriaToken = (await createLoginSession(gestoriaUser)).token;
+    const administrativoToken = (await createLoginSession(administrativoUser)).token;
     const readOnlyToken = (await createLoginSession(readOnlyUser)).token;
 
     const call = (method, route, body = undefined, token = ownerToken) => env.call(method, route, body, token);
@@ -201,18 +228,70 @@ try {
         assert.match(res.json.exitPrice.warning, /no acredita/i);
     });
 
-    // 4. Seller role (ventas) & solo_lectura & unauthenticated are strictly denied
-    await test('rol vendedor (incluso con permisos legacy), solo lectura y sin sesión quedan bloqueados sin filtrar costos ni ganancias', async () => {
-        const sellerRes = await call('GET', `/api/admin/cars/${targetCar._id}/opportunity-cost`, undefined, sellerToken);
-        assert.equal(sellerRes.status, 403, JSON.stringify(sellerRes.json));
-        assert.equal(sellerRes.json.capital, undefined);
-        assert.equal(sellerRes.json.comparison, undefined);
-
-        const readOnlyRes = await call('GET', `/api/admin/cars/${targetCar._id}/opportunity-cost`, undefined, readOnlyToken);
-        assert.equal(readOnlyRes.status, 403, JSON.stringify(readOnlyRes.json));
+    // 4. All non-owner roles & unauthenticated are strictly denied with zero cost/profit leakage
+    await test('solo owner accede por API; admin, ventas (aun con permisos legacy), gestoría, administrativo, solo lectura y sin sesión quedan bloqueados', async () => {
+        for (const [roleName, token] of [
+            ['admin', adminToken],
+            ['ventas', sellerToken],
+            ['gestoria_contabilidad', gestoriaToken],
+            ['administrativo', administrativoToken],
+            ['solo_lectura', readOnlyToken]
+        ]) {
+            const denied = await call('GET', `/api/admin/cars/${targetCar._id}/opportunity-cost`, undefined, token);
+            assert.equal(denied.status, 403, `Expected 403 for ${roleName}, got ${denied.status}: ${JSON.stringify(denied.json)}`);
+            assert.equal(denied.json.capital, undefined);
+            assert.equal(denied.json.sellToday, undefined);
+            assert.equal(denied.json.comparison, undefined);
+        }
 
         const unauthRes = await call('GET', `/api/admin/cars/${targetCar._id}/opportunity-cost`, undefined, null);
         assert.equal(unauthRes.status, 401);
+    });
+
+    // 5. Agency-sent Quote (status: 'enviada') is NOT "Oferta vigente", while client-approved Quote ('aprobada') IS "Oferta vigente"
+    await test('cotización enviada por agencia se marca como estimación (no oferta vigente) y gastos de mantenimiento desconocidos se distinguen de $0 real', async () => {
+        const client = await Client.create({ fullName: 'Cliente Quote', phone: '2974000001' });
+        const quoteCar = await Car.create({
+            brand: 'Peugeot',
+            name: '208 Feline',
+            vehicleType: 'Auto',
+            year: 2023,
+            km: 19000,
+            fuel: 'Nafta',
+            condition: 'Usado',
+            price: 10800000,
+            currency: 'ARS',
+            purchasePrice: 9000000,
+            purchaseCurrency: 'ARS',
+            agencyOwned: true,
+            status: 'Disponible',
+            createdAt: daysAgo(25)
+        });
+
+        const quote = await Quote.create({
+            quoteNumber: 9001,
+            clientId: client._id,
+            vehicleId: quoteCar._id,
+            price: 10200000,
+            currency: 'ARS',
+            status: 'enviada',
+            validUntil: daysAhead(5)
+        });
+
+        const sentRes = await call('GET', `/api/admin/cars/${quoteCar._id}/opportunity-cost`, undefined, ownerToken);
+        assert.equal(sentRes.status, 200, JSON.stringify(sentRes.json));
+        assert.equal(sentRes.json.exitPrice.isVerifiedOffer, false);
+        assert.equal(sentRes.json.exitPrice.sourceType, 'estimacion_cotizacion_enviada');
+        assert.equal(sentRes.json.holdingCostInfo.status, 'unknown');
+        assert.equal(sentRes.json.holdingCostInfo.amount, null);
+
+        await Quote.updateOne({ _id: quote._id }, { $set: { status: 'aprobada' } });
+        const approvedRes = await call('GET', `/api/admin/cars/${quoteCar._id}/opportunity-cost?holdingCost=0`, undefined, ownerToken);
+        assert.equal(approvedRes.status, 200, JSON.stringify(approvedRes.json));
+        assert.equal(approvedRes.json.exitPrice.isVerifiedOffer, true);
+        assert.equal(approvedRes.json.exitPrice.sourceType, 'oferta_vigente_cotizacion_aprobada');
+        assert.equal(approvedRes.json.holdingCostInfo.status, 'verified_zero');
+        assert.equal(approvedRes.json.holdingCostInfo.amount, 0);
     });
 
     console.log(`PASS: ${passed} stock opportunity cost integration scenarios.`);

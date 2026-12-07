@@ -142,7 +142,7 @@ async function loadComparableClosedOperations({ targetCurrency, excludeCarId, ex
 
 export async function getVehicleOpportunityCost(user, carId, query = {}) {
     if (!canReadStockOpportunityCost(user)) {
-        fail('Acceso denegado: el costo de oportunidad está reservado al propietario y perfiles con permisos de costos y ganancias.', 403);
+        fail('Acceso denegado: el costo de oportunidad en Stock es exclusivo del propietario.', 403);
     }
 
     if (!validObjectId(carId)) {
@@ -178,14 +178,18 @@ export async function getVehicleOpportunityCost(user, carId, query = {}) {
     const draftSale = draftSales.length === 1 ? draftSales[0] : null;
     const activeQuote = activeQuotes[0] || null;
 
-    // Resolve active offer priority: Reservation > Draft Sale (handled in engine) > Active Quote
+    // Strict client-offer evidence rule:
+    // - Active unexpired Reservation with deposit > 0 => verified client offer ("Oferta vigente")
+    // - Unexpired Quote with status === 'aprobada' => verified client offer ("Oferta vigente")
+    // - Internal draft Sale without deposit/reservation, or Quote merely sent by the agency => estimation, NOT "Oferta vigente"
     let exitOffer = null;
-    if (activeReservation && Number(activeReservation.agreedPrice) > 0) {
+    if (activeReservation && Number(activeReservation.agreedPrice) > 0 && Number(activeReservation.depositAmount) > 0) {
         exitOffer = {
             price: Number(activeReservation.agreedPrice),
             currency: activeReservation.agreedCurrency,
             sourceType: 'oferta_vigente_reserva',
-            sourceLabel: 'Oferta vigente (Reserva activa)',
+            isVerifiedOffer: true,
+            sourceLabel: 'Oferta vigente (Reserva activa con seña)',
             sourceId: String(activeReservation._id),
             expiresAt: activeReservation.expiresAt,
             tradeInsAmount: 0,
@@ -201,11 +205,18 @@ export async function getVehicleOpportunityCost(user, carId, query = {}) {
                     ? roundMoney(qCur === 'ARS' ? Number(activeQuote.tradeIn.value) * exchangeInfo.rate : Number(activeQuote.tradeIn.value) / exchangeInfo.rate)
                     : 0))
             : 0;
+        const clientApproved = activeQuote.status === 'aprobada';
         exitOffer = {
             price: Number(activeQuote.price),
             currency: qCur,
-            sourceType: 'oferta_vigente_cotizacion',
-            sourceLabel: `Oferta vigente (Cotización #${activeQuote.quoteNumber || ''})`.trim(),
+            sourceType: clientApproved ? 'oferta_vigente_cotizacion_aprobada' : 'estimacion_cotizacion_enviada',
+            isVerifiedOffer: clientApproved,
+            sourceLabel: clientApproved
+                ? `Oferta vigente (Cotización #${activeQuote.quoteNumber || ''} aprobada por cliente)`.trim()
+                : `Estimación (Cotización #${activeQuote.quoteNumber || ''} enviada por la agencia — sin oferta vigente del cliente)`.trim(),
+            warning: clientApproved
+                ? null
+                : 'La cotización fue enviada por la agencia pero no registra aceptación vigente del cliente; se muestra como estimación.',
             sourceId: String(activeQuote._id),
             expiresAt: activeQuote.validUntil,
             tradeInsAmount: tradeInVal,
@@ -260,7 +271,7 @@ export async function getVehicleOpportunityCost(user, carId, query = {}) {
         customReinvestParticipationPct: query.reinvestParticipationPct !== undefined && query.reinvestParticipationPct !== ''
             ? query.reinvestParticipationPct
             : null,
-        incrementalHoldingCost: query.holdingCost !== undefined && query.holdingCost !== '' ? Number(query.holdingCost) || 0 : 0
+        incrementalHoldingCost: query.holdingCost !== undefined && query.holdingCost !== '' ? Number(query.holdingCost) : null
     });
 
     if (draftSales.length > 1) {
