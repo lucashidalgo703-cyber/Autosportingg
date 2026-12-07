@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import PurchaseDecision from './PurchaseDecision';
+import PurchaseSeasonalityBlock from './PurchaseSeasonalityBlock';
 import { currencies, markets, priceTypes, verificationStates, listingIdentity } from '../../../services/purchaseAnalyzer';
 
 const vehicleFields = [
@@ -40,7 +41,7 @@ function Fields({ definitions, value, update }) {
     ));
 }
 
-function Report({ record, markUnavailable, busy }) {
+function Report({ record, markUnavailable, busy, token, treasuryToken }) {
     const { market, finance, liquidity, listings, terms } = record.snapshot;
     const money = value => value == null ? 'Sin estimación' : terms.currency + ' ' + formatter.format(value);
     const metrics = [
@@ -89,6 +90,15 @@ function Report({ record, markUnavailable, busy }) {
                 {sale.saleCurrency === terms.currency && market.publish !== null && ' · Diferencia vs. escenario base ' + money(sale.salePrice - market.publish)}
             </p>)}
         </div>}
+        <PurchaseSeasonalityBlock
+            token={token}
+            treasuryToken={treasuryToken}
+            defaultEvaluationDate={record.createdAt ? new Date(record.createdAt).toISOString().slice(0, 10) : ''}
+            defaultCurrency={terms.currency || 'ARS'}
+            defaultCondition={record.snapshot.vehicle.condition || 'Usado'}
+            defaultBrand={record.snapshot.vehicle.brand || ''}
+            defaultModel={record.snapshot.vehicle.model || ''}
+        />
         <h4 className="font-bold">Publicaciones utilizadas para la valuación</h4>
         {listings.map((row, index) => {
             const unavailable = record.unavailableListings?.find(item => item.source === row.source && item.listingId === row.id);
@@ -232,7 +242,7 @@ export default function PurchaseAnalyzer({ token, treasuryToken }) {
                     listings: listings.map(row => ({ ...row, checkedAt: row.checkedAt ? new Date(row.checkedAt).toISOString() : '' })) }) });
                 setRecord(data);
             })}>{busy ? 'Procesando…' : 'Calcular y guardar evaluación'}</button>
-            {record && <Report record={record} busy={busy} markUnavailable={row => run(async () => {
+            {record && <Report record={record} busy={busy} token={token} treasuryToken={treasuryToken} markUnavailable={row => run(async () => {
                 const updated = await request('/' + record._id + '/unavailable-listings', {
                     method: 'POST', body: JSON.stringify({ source: row.source, listingId: row.id })
                 });

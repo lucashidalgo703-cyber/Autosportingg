@@ -5,7 +5,15 @@ import { recordTradeInDecisionMemory, linkDecisionMemoryOutcome, findComparableT
 
 const endpoint = callback => async (req, res) => {
     try { await connectDB(); res.json(await callback(req)); }
-    catch (error) { res.status(error.status || 503).json({ message: error.status ? error.message : 'No se pudo consultar la negociación. Actualizá y volvé a intentar.' }); }
+    catch (error) {
+        const status = error.status || 503;
+        const message = error.status ? error.message : 'No se pudo consultar la negociación. Actualizá y volvé a intentar.';
+        // Never leak financial payload on 401/403; only attach structured payload on owner-verified 409 reconfirmation.
+        if (status === 409 && error.payload && typeof error.payload === 'object') {
+            return res.status(409).json({ message, ...error.payload });
+        }
+        res.status(status).json({ message });
+    }
 };
 
 export function createStockNegotiationRouter({ authenticate }) {

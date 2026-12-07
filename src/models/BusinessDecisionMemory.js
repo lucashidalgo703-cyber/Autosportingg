@@ -18,6 +18,12 @@ const businessDecisionMemorySchema = new mongoose.Schema({
         default: 'permuta',
         index: true
     },
+    idempotencyKey: {
+        type: String,
+        trim: true,
+        maxlength: 120,
+        default: undefined
+    },
     carId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Car',
@@ -146,6 +152,7 @@ const businessDecisionMemorySchema = new mongoose.Schema({
 });
 
 businessDecisionMemorySchema.index({ decisionCategory: 1, currency: 1, createdAt: -1 });
+businessDecisionMemorySchema.index({ carId: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
 businessDecisionMemorySchema.index({ 'outcome.saleId': 1 });
 businessDecisionMemorySchema.index({ 'outcome.tradeInCarId': 1 });
 

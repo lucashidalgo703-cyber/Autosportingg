@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { currencies } from '../../../services/purchaseDecision';
+import PurchaseSeasonalityBlock from './PurchaseSeasonalityBlock';
 
 const inputClass = 'w-full rounded-lg border border-crm-border bg-crm-surface px-3 py-2 text-crm-fg';
 const columns = 'grid gap-3 sm:grid-cols-2 xl:grid-cols-3';
@@ -235,6 +236,15 @@ export default function PurchaseDecision({ token, treasuryToken }) {
                 </fieldset>
             </form>
             {result && <Results data={result} fundCurrency={input.fundCurrency} />}
+            <PurchaseSeasonalityBlock
+                token={token}
+                treasuryToken={treasuryToken}
+                defaultEvaluationDate={context.today}
+                defaultCurrency={input.cars[0]?.currency || 'ARS'}
+                defaultBrand={input.cars[0]?.brand || ''}
+                defaultModel={input.cars[0]?.model || ''}
+                defaultManualDays={input.cars[0]?.days || ''}
+            />
         </>}
     </section>;
 }

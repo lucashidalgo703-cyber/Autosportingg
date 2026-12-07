@@ -1,6 +1,6 @@
 "use client";
-import { useCallback, useEffect, useState } from 'react';
-import { BookOpen, CheckCircle2, Clock, RefreshCw, Save, TrendingDown, TrendingUp } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, BookOpen, CheckCircle2, Clock, RefreshCw, Save, TrendingDown, TrendingUp } from 'lucide-react';
 import CrmButton from '../ui/CrmButton';
 import styles from './StockNegotiationPanel.module.css';
 
@@ -30,6 +30,46 @@ const formatDateAr = iso => {
     return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : iso;
 };
 
+function buildSeenProjection(simulationResult, decision) {
+    if (!simulationResult) return null;
+    let chosenDifference = simulationResult.offer?.offeredDifference ?? null;
+    let chosenTradeInValue = simulationResult.offer?.offeredTradeInValue ?? null;
+    let projectedWheelTotalProfit = simulationResult.offer?.wheelTotalNetProfit ?? null;
+    let projectedWheelOwnProfit = simulationResult.offer?.wheelOwnNetProfit ?? null;
+    let projectedCashAtClose = simulationResult.offer?.cashAtClose ?? null;
+
+    if (decision === 'contraofertar_minima' && simulationResult.counteroffers?.minimum?.status === 'ready') {
+        const minCo = simulationResult.counteroffers.minimum;
+        chosenDifference = minCo.difference;
+        chosenTradeInValue = minCo.newTradeInValue;
+        projectedWheelTotalProfit = minCo.wheelTotalNetProfit;
+        projectedWheelOwnProfit = minCo.wheelOwnNetProfit;
+        projectedCashAtClose = minCo.cashAtClose;
+    } else if (decision === 'contraofertar_ideal' && simulationResult.counteroffers?.ideal?.status === 'ready') {
+        const idealCo = simulationResult.counteroffers.ideal;
+        chosenDifference = idealCo.difference;
+        chosenTradeInValue = idealCo.newTradeInValue;
+        projectedWheelTotalProfit = idealCo.wheelTotalNetProfit;
+        projectedWheelOwnProfit = idealCo.wheelOwnNetProfit;
+        projectedCashAtClose = idealCo.cashAtClose;
+    } else if (decision === 'rechazar_permuta') {
+        chosenDifference = null;
+        chosenTradeInValue = null;
+    }
+
+    return {
+        outgoingTotalHistoricalCost: simulationResult.outgoing?.totalHistoricalCost ?? null,
+        outgoingAgreedPrice: simulationResult.outgoing?.agreedPrice ?? null,
+        chosenDifference,
+        chosenTradeInValue,
+        minDifference: simulationResult.counteroffers?.minimum?.status === 'ready' ? simulationResult.counteroffers.minimum.difference : null,
+        idealDifference: simulationResult.counteroffers?.ideal?.status === 'ready' ? simulationResult.counteroffers.ideal.difference : null,
+        projectedWheelTotalProfit,
+        projectedWheelOwnProfit,
+        projectedCashAtClose
+    };
+}
+
 export default function TradeInNegotiationMemorySection({
     row,
     token,
@@ -51,6 +91,13 @@ export default function TradeInNegotiationMemorySection({
     const [saving, setSaving] = useState(false);
     const [saveMessage, setSaveMessage] = useState('');
     const [saveError, setSaveError] = useState('');
+    const [reconfirmState, setReconfirmState] = useState(null);
+    const submissionKeyRef = useRef('');
+
+    useEffect(() => {
+        submissionKeyRef.current = '';
+        setReconfirmState(null);
+    }, [decision, customDiff, reason, lastSimulationPayload, simulationResult]);
 
     const loadComparables = useCallback(async () => {
         if (!token || !row?.id) return;
@@ -88,22 +135,27 @@ export default function TradeInNegotiationMemorySection({
         loadComparables();
     }, [loadComparables]);
 
-    const handleSaveDecision = async event => {
-        event.preventDefault();
+    const submitDecision = async (overrideSeenProjection = null) => {
         if (saving || !lastSimulationPayload) return;
         const cleanReason = reason.trim();
         if (cleanReason.length < 3) {
             setSaveError('Explicá brevemente por qué tomás esta decisión (mínimo 3 caracteres).');
             return;
         }
+        if (!submissionKeyRef.current) {
+            submissionKeyRef.current = `mem-${row.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        }
         setSaving(true);
         setSaveError('');
         setSaveMessage('');
         try {
+            const seenProjection = overrideSeenProjection || buildSeenProjection(simulationResult, decision);
             const body = {
                 decision,
                 reason: cleanReason,
+                idempotencyKey: submissionKeyRef.current,
                 simulationInput: lastSimulationPayload,
+                ...(seenProjection && decision !== 'contraofertar_personalizada' ? { seenProjection } : {}),
                 ...(decision === 'contraofertar_personalizada' && customDiff.trim() !== ''
                     ? { chosenDifference: Number(customDiff.replace(',', '.')) }
                     : {})
@@ -120,8 +172,23 @@ export default function TradeInNegotiationMemorySection({
                 body: JSON.stringify(body)
             });
             const data = await res.json().catch(() => ({}));
+            if (res.status === 409 && data.requiresReconfirmation) {
+                setReconfirmState({
+                    message: data.message,
+                    currency: data.currency || currency,
+                    changes: Array.isArray(data.changes) ? data.changes : [],
+                    currentProjection: data.currentProjection || null
+                });
+                return;
+            }
             if (!res.ok) throw new Error(data.message || 'No se pudo guardar la decisión en memoria.');
-            setSaveMessage(`Decisión guardada (${data.decisionLabel}) con proyección original inmutable. Cuando cierre la operación se vinculará su resultado real.`);
+            setReconfirmState(null);
+            submissionKeyRef.current = '';
+            setSaveMessage(
+                data.deduplicated
+                    ? `Esta decisión (${data.decisionLabel}) ya estaba registrada; no se duplicó.`
+                    : `Decisión guardada (${data.decisionLabel}) con proyección original inmutable. Cuando cierre la operación se vinculará su resultado real.`
+            );
             setReason('');
             await loadComparables();
         } catch (err) {
@@ -129,6 +196,11 @@ export default function TradeInNegotiationMemorySection({
         } finally {
             setSaving(false);
         }
+    };
+
+    const handleSaveDecision = async event => {
+        event.preventDefault();
+        await submitDecision(null);
     };
 
     return (
@@ -214,7 +286,7 @@ export default function TradeInNegotiationMemorySection({
                                                     ? money(item.outcome?.actualWheelOwnProfit, item.currency)
                                                     : partial
                                                         ? `Tramo 1: ${money(item.outcome?.actualLeg1OwnProfit, item.currency)} (entrante en stock)`
-                                                        : 'Sin cierre registrado'}
+                                                        : 'Sin resultado monetario'}
                                             </div>
                                             {closed && finite(item.outcome?.actualTotalWheelDays) && (
                                                 <div className="inline-flex items-center gap-1 text-[10px] text-crm-fg-muted">
@@ -231,7 +303,7 @@ export default function TradeInNegotiationMemorySection({
                                                     : 'text-crm-fg-muted'
                                             }`}>
                                                 {finite(variance) && (Number(variance) >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />)}
-                                                {finite(variance) ? money(variance, item.currency, { signed: true }) : 'Pendiente de cierre'}
+                                                {finite(variance) ? money(variance, item.currency, { signed: true }) : 'Sin cierre completo'}
                                             </div>
                                         </div>
                                     </div>
@@ -260,7 +332,7 @@ export default function TradeInNegotiationMemorySection({
                         <span>Registrar decisión y motivo en Memoria empresarial</span>
                     </div>
                     <p className="m-0 text-[11px] text-crm-fg-muted">
-                        Guarda la proyección original calculada en el servidor junto con tu decisión y motivo, sin modificar el stock ni precios. Cuando cierre la operación podrás vincular el resultado real de la rueda.
+                        Guarda la proyección original calculada en el servidor junto con tu decisión y motivo, sin modificar el stock ni precios. Si un precio o gasto cambió desde tu simulación, se mostrará el nuevo importe para reconfirmar.
                     </p>
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                         <label className="flex flex-col gap-1 text-[11px] font-semibold text-crm-fg-muted">
@@ -301,6 +373,44 @@ export default function TradeInNegotiationMemorySection({
                             required
                         />
                     </label>
+
+                    {reconfirmState && (
+                        <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-xs text-amber-100" role="alert" data-testid="tradein-reconfirm-box">
+                            <div className="flex items-center gap-1.5 font-bold text-amber-300">
+                                <AlertTriangle size={14} />
+                                <span>Los importes cambiaron antes de confirmar</span>
+                            </div>
+                            <p className="mb-1.5 mt-1 text-[11px]">{reconfirmState.message}</p>
+                            {reconfirmState.changes.length > 0 && (
+                                <ul className="mb-2 mt-1 list-disc space-y-0.5 pl-4 text-[11px]">
+                                    {reconfirmState.changes.map(ch => (
+                                        <li key={ch.field}>
+                                            <strong>{ch.label}:</strong>{' '}
+                                            antes {money(ch.previousValue, reconfirmState.currency)} → ahora{' '}
+                                            <strong>{money(ch.currentValue, reconfirmState.currency)}</strong>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            <div className="flex flex-wrap gap-2">
+                                <CrmButton
+                                    type="button"
+                                    disabled={saving}
+                                    onClick={() => submitDecision(reconfirmState.currentProjection)}
+                                >
+                                    {saving ? 'Reconfirmando…' : 'Reconfirmar y guardar con los nuevos importes'}
+                                </CrmButton>
+                                <button
+                                    type="button"
+                                    onClick={() => setReconfirmState(null)}
+                                    className="rounded-md border border-crm-border px-2.5 py-1 text-[11px] font-semibold text-crm-fg hover:bg-crm-surface"
+                                >
+                                    Cancelar
+                                </button>
+                            </div>
+                        </div>
+                    )}
+
                     <div className="flex items-center gap-2">
                         <CrmButton type="submit" disabled={saving || reason.trim().length < 3}>
                             {saving ? 'Guardando decisión…' : 'Guardar decisión en memoria'}
