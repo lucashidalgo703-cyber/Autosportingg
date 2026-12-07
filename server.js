@@ -17487,12 +17487,21 @@ app.patch('/api/admin/reclamos/:id', authenticateToken, requirePermission(PERMIS
         const reclamo = await Complaint.findById(req.params.id);
         if (!reclamo) return res.status(404).json({ message: 'Reclamo no encontrado' });
 
-        const { status, priority, assignedTo, newNote, phone, reference, type, sla, client, saleId } = req.body;
+        const { title, description, status, priority, assignedTo, newNote, phone, reference, type, sla, client, saleId } = req.body;
 
         if (saleId != null && saleId !== '' && !await validateComplaintSale(saleId, req.user)) {
             return res.status(400).json({ message: 'La venta seleccionada no está disponible.' });
         }
 
+        if (title !== undefined && (typeof title !== 'string' || !title.trim())) {
+            return res.status(400).json({ message: 'El título del reclamo es obligatorio.' });
+        }
+        if (description !== undefined && (typeof description !== 'string' || !description.trim())) {
+            return res.status(400).json({ message: 'La descripción del reclamo es obligatoria.' });
+        }
+
+        if (title !== undefined) reclamo.title = title.trim();
+        if (description !== undefined) reclamo.description = description.trim();
         if (saleId !== undefined) reclamo.saleId = saleId || null;
         if (status) reclamo.status = status;
         if (priority) reclamo.priority = priority;

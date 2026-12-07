@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Plus, Search, Filter, Clock, CheckCircle2, User, FileText, AlertCircle } from 'lucide-react';
+import { AlertTriangle, Plus, Search, Pencil, ChevronRight, CalendarClock, CarFront, Clock, CheckCircle2, User, FileText, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import PermissionGuard from '../../../components/crm/layout/PermissionGuard';
 import { PERMISSIONS, hasPermission } from '../../../utils/adminPermissions';
@@ -118,6 +118,9 @@ export default function ReclamosPage() {
 
     // Form states
     const [newReclamo, setNewReclamo] = useState({ title: '', description: '', status: 'abierto', priority: 'medium', client: '', phone: '', reference: '', type: 'Otro', sla: '', assignedTo: '' });
+    const [editing, setEditing] = useState(false);
+    const [titleUpdate, setTitleUpdate] = useState('');
+    const [descriptionUpdate, setDescriptionUpdate] = useState('');
     const [statusUpdate, setStatusUpdate] = useState('');
     const [priorityUpdate, setPriorityUpdate] = useState('');
     const [typeUpdate, setTypeUpdate] = useState('');
@@ -193,6 +196,8 @@ export default function ReclamosPage() {
 
     const updateBody = {};
     if (selectedReclamo) {
+        if (titleUpdate.trim() !== selectedReclamo.title.trim()) updateBody.title = titleUpdate.trim();
+        if (descriptionUpdate.trim() !== selectedReclamo.description.trim()) updateBody.description = descriptionUpdate.trim();
         if (statusUpdate !== selectedReclamo.status) updateBody.status = statusUpdate;
         if (priorityUpdate !== selectedReclamo.priority) updateBody.priority = priorityUpdate;
         if (typeUpdate !== (selectedReclamo.type || 'Otro')) updateBody.type = typeUpdate;
@@ -207,7 +212,7 @@ export default function ReclamosPage() {
 
     const handleUpdate = async (e) => {
         e.preventDefault();
-        if (!hasChanges) return;
+        if (!canWrite || !editing || !hasChanges || !titleUpdate.trim() || !descriptionUpdate.trim()) return;
         try {
 
             const res = await fetch(`/api/admin/reclamos/${selectedReclamo._id}`, {
@@ -223,16 +228,18 @@ export default function ReclamosPage() {
             toast.success('Actualizado correctamente');
             
             const updatedReclamo = await res.json();
-            setSelectedReclamo(updatedReclamo);
-            setNewNote('');
+            openManageModal(updatedReclamo);
             fetchReclamos();
         } catch (error) {
             toast.error(error.message);
         }
     };
 
-    const openManageModal = (r) => {
+    const openManageModal = (r, edit = false) => {
         setSelectedReclamo(r);
+        setEditing(canWrite && edit);
+        setTitleUpdate(r.title || '');
+        setDescriptionUpdate(r.description || '');
         setStatusUpdate(r.status);
         setPriorityUpdate(r.priority);
         setTypeUpdate(r.type || 'Otro');
@@ -256,8 +263,9 @@ export default function ReclamosPage() {
 
         // Search filter
         if (searchTerm) {
-            const term = searchTerm.toLowerCase();
-            return r.title.toLowerCase().includes(term) || r.description.toLowerCase().includes(term);
+            const term = searchTerm.trim().toLowerCase();
+            return [r.title, r.description, r.reference, r.client?.fullName,
+                r.saleId && saleLabel(r.saleId)].some(value => value?.toLowerCase().includes(term));
         }
         return true;
     });
@@ -293,15 +301,14 @@ export default function ReclamosPage() {
     return (
         <PermissionGuard permission={PERMISSIONS.RECLAMOS_READ}>
             <div className="flex h-[calc(100vh-64px)] w-full flex-col bg-crm-bg p-4 md:p-6 overflow-y-auto">
-            <div className="max-w-6xl mx-auto w-full space-y-6">
+            <div className="max-w-7xl mx-auto w-full space-y-6">
                 
                 {/* Header */}
-                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-5 overflow-hidden rounded-3xl border border-crm-border bg-gradient-to-br from-crm-surface to-crm-bg px-6 py-7 shadow-sm md:px-8">
                     <div>
-                        <h1 className="text-2xl font-black text-crm-fg flex items-center gap-2">
-                            <AlertTriangle className="text-crm-red" /> Reclamos
+                        <h1 className="text-3xl font-black tracking-tight text-crm-fg flex items-center gap-3 md:text-4xl">
+                            <span className="rounded-2xl bg-red-500/10 p-3 text-crm-red"><AlertTriangle aria-hidden="true" size={24} /></span> Reclamos
                         </h1>
-                        <p className="text-sm text-crm-fg-muted mt-1">Gestión y seguimiento de reclamos de clientes y operativos.</p>
                     </div>
                     {canWrite && (
                         <button 
@@ -314,22 +321,22 @@ export default function ReclamosPage() {
                 </div>
 
                 {/* KPIs */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                    <div className="bg-crm-surface border border-crm-border rounded-2xl p-4 flex flex-col justify-between shadow-sm">
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+                    <div className="bg-crm-surface border border-crm-border rounded-2xl p-4 flex flex-col gap-2 shadow-sm md:p-5">
                         <div className="text-crm-fg-muted text-xs font-bold uppercase tracking-wider mb-2 flex items-center gap-2"><FileText size={14}/> Abiertos</div>
-                        <div className="text-2xl font-black text-crm-fg">{stats.abiertos}</div>
+                        <div className="text-3xl tabular-nums font-black text-crm-fg">{stats.abiertos}</div>
                     </div>
-                    <div className="bg-crm-surface border border-crm-border rounded-2xl p-4 flex flex-col justify-between shadow-sm">
+                    <div className="bg-crm-surface border border-crm-border rounded-2xl p-4 flex flex-col gap-2 shadow-sm md:p-5">
                         <div className="text-crm-fg-muted text-xs font-bold uppercase tracking-wider mb-2 flex items-center gap-2"><Clock size={14}/> En Curso</div>
-                        <div className="text-2xl font-black text-crm-fg">{stats.enCurso}</div>
+                        <div className="text-3xl tabular-nums font-black text-crm-fg">{stats.enCurso}</div>
                     </div>
-                    <div className="bg-crm-surface border border-crm-border rounded-2xl p-4 flex flex-col justify-between shadow-sm">
+                    <div className="bg-crm-surface border border-crm-border rounded-2xl p-4 flex flex-col gap-2 shadow-sm md:p-5">
                         <div className="text-crm-fg-muted text-xs font-bold uppercase tracking-wider mb-2 flex items-center gap-2"><AlertTriangle size={14}/> Urgentes</div>
-                        <div className="text-2xl font-black text-crm-red">{stats.urgentes}</div>
+                        <div className="text-3xl tabular-nums font-black text-crm-red">{stats.urgentes}</div>
                     </div>
-                    <div className="bg-crm-surface border border-crm-border rounded-2xl p-4 flex flex-col justify-between shadow-sm">
+                    <div className="bg-crm-surface border border-crm-border rounded-2xl p-4 flex flex-col gap-2 shadow-sm md:p-5">
                         <div className="text-crm-fg-muted text-xs font-bold uppercase tracking-wider mb-2 flex items-center gap-2"><AlertCircle size={14}/> Plazos vencidos</div>
-                        <div className="text-2xl font-black text-orange-500">{stats.vencidos}</div>
+                        <div className="text-3xl tabular-nums font-black text-orange-500">{stats.vencidos}</div>
                     </div>
                 </div>
 
@@ -337,7 +344,7 @@ export default function ReclamosPage() {
                 <div className="flex flex-col md:flex-row gap-4 items-center justify-between bg-crm-surface p-4 rounded-2xl border border-crm-border shadow-sm">
                     <div className="flex flex-wrap gap-2 w-full md:w-auto">
                         {['todos', 'abiertos', 'en_curso', 'cerrados'].map(f => (
-                            <button key={f} onClick={() => setFilterStatus(f)} className={`px-4 py-2 rounded-xl text-sm font-bold transition-colors ${filterStatus === f ? 'bg-crm-bg border border-crm-border text-crm-fg shadow-sm' : 'text-crm-fg-muted hover:text-crm-fg'}`}>
+                            <button key={f} type="button" aria-pressed={filterStatus === f} onClick={() => setFilterStatus(f)} className={`px-4 py-2 rounded-xl text-sm font-bold transition-colors ${filterStatus === f ? 'bg-crm-bg border border-crm-border text-crm-fg shadow-sm' : 'text-crm-fg-muted hover:text-crm-fg'}`}>
                                 {f === 'todos' ? 'Todos' : f === 'abiertos' ? 'Abiertos' : f === 'en_curso' ? 'En Curso' : 'Cerrados'}
                             </button>
                         ))}
@@ -346,7 +353,7 @@ export default function ReclamosPage() {
                     <div className="flex items-center gap-3 w-full md:w-auto">
                         <select 
                             className="h-10 rounded-xl border border-crm-border bg-crm-bg px-3 text-sm text-crm-fg outline-none"
-                            value={filterPriority} onChange={e => setFilterPriority(e.target.value)}
+                            aria-label="Filtrar por prioridad" value={filterPriority} onChange={e => setFilterPriority(e.target.value)}
                         >
                             <option value="all">Todas las Prioridades</option>
                             <option value="low">Baja</option>
@@ -357,7 +364,7 @@ export default function ReclamosPage() {
                         <div className="relative flex-1 md:w-64">
                             <input 
                                 type="text" 
-                                placeholder="Buscar reclamo..." 
+                                aria-label="Buscar reclamos" placeholder="Buscar reclamo..."
                                 className="w-full h-10 pl-9 pr-4 rounded-xl border border-crm-border bg-crm-bg text-sm text-crm-fg outline-none focus:border-crm-red transition-colors"
                                 value={searchTerm}
                                 onChange={(e) => setSearchTerm(e.target.value)}
@@ -377,32 +384,58 @@ export default function ReclamosPage() {
                         <p className="text-crm-fg-muted text-sm">No hay reclamos que coincidan con los filtros actuales.</p>
                     </div>
                 ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                         {filteredReclamos.map(r => (
-                            <div key={r._id} className="bg-crm-surface border border-crm-border rounded-2xl p-5 shadow-sm flex flex-col cursor-pointer hover:border-crm-red/30 transition-colors" onClick={() => openManageModal(r)}>
-                                <div className="flex justify-between items-start mb-3">
-                                    {getStatusBadge(r.status)}
-                                    {getPriorityBadge(r.priority)}
-                                </div>
-                                <h3 className="font-black text-crm-fg text-lg mb-2">{r.title}</h3>
-                                <p className="text-sm text-crm-fg-muted line-clamp-2 mb-4 flex-1">{r.description}</p>
-                                
-                                <div className="flex flex-col gap-2 text-xs text-crm-fg-subtle pt-4 border-t border-crm-border">
-                                    <ResolutionDeadline complaint={r} today={today} />
-                                    <div className="flex items-center justify-between font-medium">
-                                        <div className="flex items-center gap-1">
-                                            <User size={12} /> {getUserDisplayName(r.assignedTo)}
-                                        </div>
-                                        <div className="flex items-center gap-1">
-                                            <Clock size={12} /> {new Date(r.lastActivityAt || r.createdAt).toLocaleDateString()}
-                                        </div>
+                            <article key={r._id} className={`flex min-w-0 flex-col overflow-hidden rounded-2xl border border-crm-border border-t-4 bg-crm-surface shadow-sm transition-shadow hover:shadow-md ${
+                                isOverdue(r, today) ? 'border-t-orange-500' : {
+                                    abierto: 'border-t-amber-400', en_curso: 'border-t-blue-500', cerrado: 'border-t-emerald-500'
+                                }[r.status] || 'border-t-crm-border'
+                            }`}>
+                                <div className="flex flex-1 flex-col gap-4 p-5">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        {getStatusBadge(r.status)}
+                                        {getPriorityBadge(r.priority)}
                                     </div>
-                                    <div className="flex items-center justify-between">
-                                        <span><span className="font-bold">Cliente:</span> {r.client?.fullName || r.client?.firstName || 'S/D'}</span>
-                                        <span className="bg-crm-bg border border-crm-border px-1.5 py-0.5 rounded text-[10px] uppercase font-bold">{r.type || 'Otro'}</span>
+                                    <div>
+                                        <h2 className="break-words text-lg font-black leading-snug text-crm-fg">{r.title}</h2>
+                                        <p className="mt-1 line-clamp-2 break-words text-sm text-crm-fg-muted">{r.description}</p>
+                                    </div>
+                                    <div className="mt-auto flex flex-col gap-2 rounded-xl border border-crm-border bg-crm-bg p-3 text-xs text-crm-fg-muted">
+                                        <div className="flex items-center gap-2">
+                                            <CalendarClock size={15} className="shrink-0" aria-hidden="true" />
+                                            <ResolutionDeadline complaint={r} today={today} />
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <User size={15} className="shrink-0" aria-hidden="true" />
+                                            <span className="min-w-0 break-words">Responsable: {getUserDisplayName(r.assignedTo)}</span>
+                                        </div>
+                                        {r.saleId && (
+                                            <div className="flex items-center gap-2">
+                                                <CarFront size={15} className="shrink-0" aria-hidden="true" />
+                                                <span className="min-w-0 break-words">{saleLabel(r.saleId)}</span>
+                                            </div>
+                                        )}
+                                    </div>
+                                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-crm-fg-muted">
+                                        <span className="break-words">{r.client?.fullName || [r.client?.firstName, r.client?.lastName].filter(Boolean).join(' ') || 'Sin cliente asociado'}</span>
+                                        <span className="rounded-full bg-crm-bg px-2 py-1 font-semibold">{r.type || 'Otro'}</span>
                                     </div>
                                 </div>
-                            </div>
+                                <div className="flex items-center justify-between gap-2 border-t border-crm-border px-4 py-3">
+                                    <button type="button" onClick={() => openManageModal(r)}
+                                        aria-label={`Ver detalle de ${r.title}`}
+                                        className="inline-flex min-h-10 items-center gap-1 rounded-xl px-2 text-sm font-bold text-crm-fg hover:bg-crm-bg">
+                                        Ver detalle <ChevronRight size={16} aria-hidden="true" />
+                                    </button>
+                                    {canWrite && (
+                                        <button type="button" onClick={() => openManageModal(r, true)}
+                                            aria-label={`Editar ${r.title}`}
+                                            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-crm-border bg-crm-bg px-3 text-sm font-bold text-crm-fg hover:border-crm-red hover:text-crm-red">
+                                            <Pencil size={15} aria-hidden="true" /> Editar
+                                        </button>
+                                    )}
+                                </div>
+                            </article>
                         ))}
                     </div>
                 )}
@@ -501,67 +534,79 @@ export default function ReclamosPage() {
             {/* Ver / Gestionar Modal */}
             {selectedReclamo && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-                    <div className="w-full max-w-2xl rounded-2xl bg-crm-surface shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+                    <div role="dialog" aria-modal="true" aria-labelledby="complaint-dialog-title" className="w-full max-w-2xl rounded-2xl bg-crm-surface shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
                         <div className="flex items-center justify-between border-b border-crm-border px-6 py-4 bg-crm-bg/50">
-                            <h3 className="text-lg font-black text-crm-fg flex items-center gap-3">
-                                {getStatusBadge(selectedReclamo.status)} Seguimiento de Reclamo
+                            <h3 id="complaint-dialog-title" className="text-lg font-black text-crm-fg flex flex-wrap items-center gap-3">
+                                {getStatusBadge(selectedReclamo.status)} {editing ? 'Editar reclamo' : 'Detalle del reclamo'}
                             </h3>
-                            <button onClick={() => setSelectedReclamo(null)} className="text-crm-fg-muted hover:text-crm-fg">✕</button>
+                            <button type="button" aria-label="Cerrar detalle" onClick={() => setSelectedReclamo(null)} className="text-crm-fg-muted hover:text-crm-fg">✕</button>
                         </div>
                         <div className="p-6 overflow-y-auto space-y-6">
-                            <div>
-                                <h2 className="text-xl font-black text-crm-fg mb-2">{selectedReclamo.title}</h2>
-                                <p className="text-sm text-crm-fg-muted whitespace-pre-wrap">{selectedReclamo.description}</p>
-                                <div className="mt-4 flex flex-wrap gap-4 text-xs font-bold text-crm-fg-subtle">
-                                    <span>Creado por: {getUserDisplayName(selectedReclamo.createdBy, 'Sin dato')}</span>
-                                    <span>•</span>
-                                    <span>{new Date(selectedReclamo.createdAt).toLocaleString()}</span>
-                                    {selectedReclamo.assignedTo && (
-                                        <>
+                            {!editing && (
+                                <>
+                                    <div>
+                                        <h2 className="text-xl font-black text-crm-fg mb-2">{selectedReclamo.title}</h2>
+                                        <p className="text-sm text-crm-fg-muted whitespace-pre-wrap">{selectedReclamo.description}</p>
+                                        <div className="mt-4 flex flex-wrap gap-4 text-xs font-bold text-crm-fg-subtle">
+                                            <span>Creado por: {getUserDisplayName(selectedReclamo.createdBy, 'Sin dato')}</span>
                                             <span>•</span>
-                                            <span className="text-crm-red">Asignado a: {getUserDisplayName(selectedReclamo.assignedTo)}</span>
-                                        </>
-                                    )}
-                                </div>
-                            </div>
-
-                            <div className="flex flex-wrap gap-3 text-xs text-crm-fg-muted">
-                                {getPriorityBadge(selectedReclamo.priority)}
-                                <ResolutionDeadline complaint={selectedReclamo} today={today} />
-                            </div>
-
-                            {selectedReclamo.saleId && (
-                                <p className="text-sm text-crm-fg">
-                                    <strong>Venta vinculada</strong>{' '}
-                                    {hasPermission(user, PERMISSIONS.VENTAS_READ) ? (
-                                        <a className="underline" href={`/admin/ventas/${selectedReclamo.saleId._id}`}>
-                                            {saleLabel(selectedReclamo.saleId)}
-                                        </a>
-                                    ) : saleLabel(selectedReclamo.saleId)}
-                                </p>
-                            )}
-
-                            {/* Timeline de Notas */}
-                            {selectedReclamo.notes && selectedReclamo.notes.length > 0 && (
-                                <div className="space-y-3 bg-crm-bg border border-crm-border rounded-xl p-4">
-                                    <h4 className="text-xs font-bold uppercase tracking-wider text-crm-fg-muted mb-2">Historial y Notas</h4>
-                                    <div className="space-y-2">
-                                        {selectedReclamo.notes.map((note, i) => (
-                                            <div key={i} className="bg-crm-surface border border-crm-border rounded-lg p-3">
-                                                <p className="text-sm text-crm-fg mb-1 whitespace-pre-wrap">{note.text}</p>
-                                                <div className="text-[10px] text-crm-fg-subtle font-bold">
-                                                    {getUserDisplayName(note.author, 'Sistema')} - {new Date(note.createdAt).toLocaleString()}
-                                                </div>
-                                            </div>
-                                        ))}
+                                            <span>{new Date(selectedReclamo.createdAt).toLocaleString()}</span>
+                                            {selectedReclamo.assignedTo && (
+                                                <>
+                                                    <span>•</span>
+                                                    <span className="text-crm-red">Asignado a: {getUserDisplayName(selectedReclamo.assignedTo)}</span>
+                                                </>
+                                            )}
+                                        </div>
                                     </div>
-                                </div>
+
+                                    <div className="flex flex-wrap gap-3 text-xs text-crm-fg-muted">
+                                        {getPriorityBadge(selectedReclamo.priority)}
+                                        <ResolutionDeadline complaint={selectedReclamo} today={today} />
+                                    </div>
+
+                                    {selectedReclamo.saleId && (
+                                        <p className="text-sm text-crm-fg">
+                                            <strong>Venta vinculada</strong>{' '}
+                                            {hasPermission(user, PERMISSIONS.VENTAS_READ) ? (
+                                                <a className="underline" href={`/admin/ventas/${selectedReclamo.saleId._id}`}>
+                                                    {saleLabel(selectedReclamo.saleId)}
+                                                </a>
+                                            ) : saleLabel(selectedReclamo.saleId)}
+                                        </p>
+                                    )}
+
+                                    {/* Timeline de Notas */}
+                                    {selectedReclamo.notes && selectedReclamo.notes.length > 0 && (
+                                        <div className="space-y-3 bg-crm-bg border border-crm-border rounded-xl p-4">
+                                            <h4 className="text-xs font-bold uppercase tracking-wider text-crm-fg-muted mb-2">Historial y Notas</h4>
+                                            <div className="space-y-2">
+                                                {selectedReclamo.notes.map((note, i) => (
+                                                    <div key={i} className="bg-crm-surface border border-crm-border rounded-lg p-3">
+                                                        <p className="text-sm text-crm-fg mb-1 whitespace-pre-wrap">{note.text}</p>
+                                                        <div className="text-[10px] text-crm-fg-subtle font-bold">
+                                                            {getUserDisplayName(note.author, 'Sistema')} - {new Date(note.createdAt).toLocaleString()}
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+                                </>
                             )}
 
                             {/* Panel Admin / Edición */}
-                            {canWrite && selectedReclamo.status !== 'cerrado' ? (
+                            {editing ? (
                                 <form onSubmit={handleUpdate} className="border-t border-crm-border pt-4 space-y-4">
-                                    <h4 className="text-xs font-bold uppercase tracking-wider text-crm-fg-muted">Actualizar reclamo</h4>
+                                    <label className="block space-y-1 text-xs font-bold text-crm-fg">
+                                        <span>Título</span>
+                                        <input required className={fieldClass} value={titleUpdate} onChange={e => setTitleUpdate(e.target.value)} />
+                                    </label>
+                                    <label className="block space-y-1 text-xs font-bold text-crm-fg">
+                                        <span>Descripción</span>
+                                        <textarea required rows={3} className="w-full rounded-xl border border-crm-border bg-crm-bg p-3 text-sm text-crm-fg"
+                                            value={descriptionUpdate} onChange={e => setDescriptionUpdate(e.target.value)} />
+                                    </label>
                                     <div className="grid grid-cols-2 gap-4">
                                         <div>
                                             <label className="block text-xs font-bold mb-1">Estado</label>
@@ -622,13 +667,20 @@ export default function ReclamosPage() {
                                             rows={2}
                                             value={newNote} onChange={e => setNewNote(e.target.value)} placeholder="Escribe un avance o nota interna..." />
                                     </div>
-                                    <div className="flex justify-end pt-2">
-                                        <button type="submit" disabled={!hasChanges} className="rounded-xl bg-crm-red-gradient px-6 py-2 text-sm font-black text-white shadow-sm disabled:opacity-50">
+                                    <div className="flex flex-wrap justify-end gap-2 pt-2">
+                                        <button type="button" onClick={() => openManageModal(selectedReclamo)}
+                                            className="rounded-xl border border-crm-border px-4 py-2 text-sm font-bold text-crm-fg">Cancelar</button>
+                                        <button type="submit" disabled={!hasChanges || !titleUpdate.trim() || !descriptionUpdate.trim()} className="rounded-xl bg-crm-red-gradient px-6 py-2 text-sm font-black text-white shadow-sm disabled:opacity-50">
                                             Guardar Cambios
                                         </button>
                                     </div>
                                 </form>
-                            ) : null}
+                            ) : canWrite && (
+                                <button type="button" onClick={() => openManageModal(selectedReclamo, true)}
+                                    className="inline-flex items-center gap-2 rounded-xl border border-crm-border bg-crm-bg px-4 py-2 text-sm font-bold text-crm-fg hover:border-crm-red">
+                                    <Pencil size={15} aria-hidden="true" /> Editar reclamo
+                                </button>
+                            )}
                         </div>
                     </div>
                 </div>
