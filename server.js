@@ -49,6 +49,7 @@ import FinanceBudget from './src/models/FinanceBudget.js';
 import ExpenseQuotaAssignment from './src/models/ExpenseQuotaAssignment.js';
 import { getCapitalSummary } from './src/services/capitalSummaryService.js';
 import { getAdminStock, serializeStockCar, canReadStockFinances } from './src/services/inventoryStockService.js';
+import { getVehicleOpportunityCost } from './src/services/stockOpportunityCostService.js';
 import {
     getExpenseAssignmentSummary,
     assignQuotaToExpense,
@@ -2251,6 +2252,18 @@ app.get('/api/admin/cars/:id', authenticateToken, requirePermission(PERMISSIONS.
         res.json(serializeStockCar(car, canReadStockFinances(req.user)));
     } catch (error) {
         res.status(500).json({ message: error.message });
+    }
+});
+
+// GET read-only 30-day opportunity cost for a Stock vehicle (Owner / authorized cost & profit roles)
+app.get('/api/admin/cars/:id/opportunity-cost', authenticateToken, async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    try {
+        await connectDB();
+        const analysis = await getVehicleOpportunityCost(req.user, req.params.id, req.query || {});
+        res.json(analysis);
+    } catch (error) {
+        res.status(error.status || 500).json({ ok: false, message: error.message || 'Error al calcular costo de oportunidad.' });
     }
 });
 

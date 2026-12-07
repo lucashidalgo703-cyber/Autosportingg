@@ -9,6 +9,7 @@ import toast from 'react-hot-toast';
 import { mapRealCarToCRM } from '../../../../components/crm/stock/vehicleAdapter';
 import VehicleDetailHeader from '../../../../components/crm/stock/VehicleDetailHeader';
 import VehicleFinancialSummary from '../../../../components/crm/stock/VehicleFinancialSummary';
+import VehicleOpportunityCostPanel from '../../../../components/crm/stock/VehicleOpportunityCostPanel';
 import VehicleInfoPanel from '../../../../components/crm/stock/VehicleInfoPanel';
 import VehicleHistoryTimeline from '../../../../components/crm/stock/VehicleHistoryTimeline';
 import VehicleDocumentsPanel from '../../../../components/crm/stock/VehicleDocumentsPanel';
@@ -232,6 +233,7 @@ export default function VehicleDetailPage() {
                         {/* Columna Principal (2/3) */}
                         <div className="lg:col-span-2 flex flex-col gap-6">
                             <VehicleFinancialSummary vehicle={vehicle} onEdit={() => setIsEditOpen(true)} onPaymentSaved={fetchCar} />
+                            <VehicleOpportunityCostPanel vehicle={vehicle} />
                             <TradeInChainPanel carId={vehicle.id} onUpdated={fetchCar} />
                             <VehicleImagesPanel vehicle={vehicle} onSaveComplete={fetchCar} />
                             <VehicleInfoPanel vehicle={vehicle} onEdit={() => setIsEditOpen(true)} />

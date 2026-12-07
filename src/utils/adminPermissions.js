@@ -297,6 +297,17 @@ export const canReadCapitalHistory = user => user?.role === ROLES.OWNER && hasPe
 export const canWriteCapitalHistory = user => user?.role === ROLES.OWNER && hasPermission(user, PERMISSIONS.CAPITAL_HISTORY_WRITE);
 export const canReadStrategicRotation = (user) => canReadRentabilidad(user);
 
+// Opportunity cost exposes acquisition cost, expenses, partner share and net profit.
+// Reserved for the owner and profiles explicitly authorized for stock + finance + profitability.
+export const canReadStockOpportunityCost = (user) => {
+    if (!user) return false;
+    if (user.role === ROLES.OWNER) return true;
+    if (isSalesRole(user)) return false;
+    return hasPermission(user, PERMISSIONS.STOCK_READ)
+        && hasPermission(user, PERMISSIONS.FINANZAS_READ)
+        && canReadRentabilidad(user);
+};
+
 export const canReadRentabilidad = (user) => {
     if (!user) return false;
     if (user.role === ROLES.OWNER) return true;
