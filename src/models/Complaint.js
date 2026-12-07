@@ -7,6 +7,7 @@ const complaintSchema = new mongoose.Schema({
     priority: { type: String, enum: ['low', 'medium', 'high', 'urgent'], default: 'medium' },
     assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: 'AdminUser' },
     client: { type: mongoose.Schema.Types.ObjectId, ref: 'Client' }, // Optional reference to a client
+    saleId: { type: mongoose.Schema.Types.ObjectId, ref: 'Sale' },
     phone: { type: String },
     reference: { type: String },
     type: { type: String, enum: ['Mecánico', 'Administrativo', 'Documentación', 'Atención', 'Otro'], default: 'Otro' },
@@ -26,7 +27,7 @@ const complaintSchema = new mongoose.Schema({
 
 // Update lastActivityAt on specific changes
 complaintSchema.pre('save', function() {
-    if (this.isModified('status') || this.isModified('priority') || this.isModified('notes') || this.isModified('assignedTo')) {
+    if (this.isModified('status') || this.isModified('priority') || this.isModified('notes') || this.isModified('assignedTo') || this.isModified('saleId')) {
         this.lastActivityAt = new Date();
     }
     

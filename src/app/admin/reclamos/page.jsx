@@ -6,6 +6,101 @@ import { useAuth } from '../../../context/AuthContext';
 import PermissionGuard from '../../../components/crm/layout/PermissionGuard';
 import { PERMISSIONS, hasPermission } from '../../../utils/adminPermissions';
 import toast from 'react-hot-toast';
+import { ARGENTINA_TIMEZONE } from '../../../utils/financePresentation';
+
+const statusLabels = { abierto: 'Abierto', en_curso: 'En curso', cerrado: 'Cerrado' };
+const argentinaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: ARGENTINA_TIMEZONE });
+const deadlineDate = new Intl.DateTimeFormat('es-AR', { timeZone: 'UTC', dateStyle: 'short' });
+
+function isOverdue(complaint, today) {
+    return complaint.status !== 'cerrado' && Boolean(complaint.sla) && complaint.sla.slice(0, 10) < today;
+}
+
+function ResolutionDeadline({ complaint, today }) {
+    if (!complaint.sla) return <span>Sin fecha límite</span>;
+
+    const date = complaint.sla.slice(0, 10);
+    let status = '';
+    if (complaint.status !== 'cerrado') {
+        if (date === today) status = 'Vence hoy';
+        if (isOverdue(complaint, today)) status = 'Vencido';
+    }
+    return (
+        <span className={status ? 'font-bold text-orange-600' : undefined}>
+            Fecha límite <time dateTime={date}>{deadlineDate.format(new Date(date))}</time>
+            {status && <> · {status}</>}
+        </span>
+    );
+}
+
+const fieldClass = 'w-full h-11 rounded-xl border border-crm-border bg-crm-bg px-4 text-sm text-crm-fg outline-none focus:border-crm-red';
+
+function saleLabel(sale) {
+    const client = sale.clientId;
+    const car = sale.vehicleId;
+    return [
+        sale.operationNumber,
+        client?.fullName || [client?.firstName, client?.lastName].filter(Boolean).join(' '),
+        [car?.brand, car?.name || car?.model, car?.plateOrVin].filter(Boolean).join(' '),
+        sale.saleDate && new Date(sale.saleDate).toLocaleDateString('es-AR')
+    ].filter(Boolean).join(' · ') || sale._id;
+}
+
+function SalePicker({ token, sale, onChange }) {
+    const [query, setQuery] = useState('');
+    const [sales, setSales] = useState([]);
+    const [status, setStatus] = useState('Cargando ventas…');
+
+    useEffect(() => {
+        const controller = new AbortController();
+        const timeout = setTimeout(async () => {
+            try {
+                const response = await fetch(`/api/admin/reclamos/ventas?q=${encodeURIComponent(query)}`, {
+                    headers: { Authorization: `Bearer ${token}` },
+                    signal: controller.signal
+                });
+                if (!response.ok) throw new Error('No se pudieron cargar las ventas.');
+                const results = await response.json();
+                if (controller.signal.aborted) return;
+                setSales(results);
+                setStatus(results.length ? '' : 'No se encontraron ventas.');
+            } catch (error) {
+                if (!controller.signal.aborted) setStatus(error.message);
+            }
+        }, 250);
+        return () => {
+            clearTimeout(timeout);
+            controller.abort();
+        };
+    }, [query, token]);
+
+    return (
+        <div className="col-span-2 space-y-2">
+            <label className="block text-xs font-bold">
+                Buscar venta
+                <input type="search" className={fieldClass} placeholder="Cliente, patente o vehículo"
+                    value={query} onChange={event => {
+                        setQuery(event.target.value);
+                        setSales([]);
+                        setStatus('Cargando ventas…');
+                    }} />
+            </label>
+            <label className="block text-xs font-bold">
+                Venta vinculada
+                <select className={fieldClass} value={sale?._id || ''} onChange={event =>
+                    onChange(sales.find(option => option._id === event.target.value) || null)
+                }>
+                    <option value="">Sin venta vinculada</option>
+                    {sale && !sales.some(option => option._id === sale._id) && (
+                        <option value={sale._id}>{saleLabel(sale)}</option>
+                    )}
+                    {sales.map(option => <option key={option._id} value={option._id}>{saleLabel(option)}</option>)}
+                </select>
+            </label>
+            {status && <p role="status" className="text-xs text-crm-fg-muted">{status}</p>}
+        </div>
+    );
+}
 
 export default function ReclamosPage() {
     const { user, token } = useAuth();
@@ -13,7 +108,7 @@ export default function ReclamosPage() {
 
     const [reclamos, setReclamos] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [filterStatus, setFilterStatus] = useState('abiertos'); // abiertos, en_curso, cerrados
+    const [filterStatus, setFilterStatus] = useState('todos');
     const [searchTerm, setSearchTerm] = useState('');
     const [filterPriority, setFilterPriority] = useState('all');
 
@@ -22,7 +117,7 @@ export default function ReclamosPage() {
     const [selectedReclamo, setSelectedReclamo] = useState(null);
 
     // Form states
-    const [newReclamo, setNewReclamo] = useState({ title: '', description: '', priority: 'medium', client: '', phone: '', reference: '', type: 'Otro', sla: '', assignedTo: '' });
+    const [newReclamo, setNewReclamo] = useState({ title: '', description: '', status: 'abierto', priority: 'medium', client: '', phone: '', reference: '', type: 'Otro', sla: '', assignedTo: '' });
     const [statusUpdate, setStatusUpdate] = useState('');
     const [priorityUpdate, setPriorityUpdate] = useState('');
     const [typeUpdate, setTypeUpdate] = useState('');
@@ -30,6 +125,8 @@ export default function ReclamosPage() {
     const [slaUpdate, setSlaUpdate] = useState('');
     const [phoneUpdate, setPhoneUpdate] = useState('');
     const [referenceUpdate, setReferenceUpdate] = useState('');
+    const [newSale, setNewSale] = useState(null);
+    const [saleUpdate, setSaleUpdate] = useState(null);
     const [newNote, setNewNote] = useState('');
 
     const [users, setUsers] = useState([]);
@@ -78,7 +175,7 @@ export default function ReclamosPage() {
             const res = await fetch(`/api/admin/reclamos`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-                body: JSON.stringify(newReclamo)
+                body: JSON.stringify({ ...newReclamo, saleId: newSale?._id || null })
             });
             if (!res.ok) {
                 const errData = await res.json().catch(() => ({}));
@@ -86,35 +183,43 @@ export default function ReclamosPage() {
             }
             toast.success('Reclamo registrado con éxito');
             setIsCreateOpen(false);
-            setNewReclamo({ title: '', description: '', priority: 'medium', client: '', phone: '', reference: '', type: 'Otro', sla: '', assignedTo: '' });
+            setNewSale(null);
+            setNewReclamo({ title: '', description: '', status: 'abierto', priority: 'medium', client: '', phone: '', reference: '', type: 'Otro', sla: '', assignedTo: '' });
             fetchReclamos();
         } catch (error) {
             toast.error(error.message);
         }
     };
 
+    const updateBody = {};
+    if (selectedReclamo) {
+        if (statusUpdate !== selectedReclamo.status) updateBody.status = statusUpdate;
+        if (priorityUpdate !== selectedReclamo.priority) updateBody.priority = priorityUpdate;
+        if (typeUpdate !== (selectedReclamo.type || 'Otro')) updateBody.type = typeUpdate;
+        if (assignedToUpdate !== (selectedReclamo.assignedTo?._id || '')) updateBody.assignedTo = assignedToUpdate;
+        if (slaUpdate !== (selectedReclamo.sla?.slice(0, 10) || '')) updateBody.sla = slaUpdate || null;
+        if (phoneUpdate !== (selectedReclamo.phone || '')) updateBody.phone = phoneUpdate;
+        if (referenceUpdate !== (selectedReclamo.reference || '')) updateBody.reference = referenceUpdate;
+        if (saleUpdate?._id !== selectedReclamo.saleId?._id) updateBody.saleId = saleUpdate?._id || null;
+        if (newNote.trim()) updateBody.newNote = newNote.trim();
+    }
+    const hasChanges = Object.keys(updateBody).length > 0;
+
     const handleUpdate = async (e) => {
         e.preventDefault();
+        if (!hasChanges) return;
         try {
-            const body = {};
-            if (statusUpdate && statusUpdate !== selectedReclamo.status) body.status = statusUpdate;
-            if (priorityUpdate && priorityUpdate !== selectedReclamo.priority) body.priority = priorityUpdate;
-            if (typeUpdate && typeUpdate !== selectedReclamo.type) body.type = typeUpdate;
-            if (assignedToUpdate !== selectedReclamo.assignedTo?._id) body.assignedTo = assignedToUpdate;
-            if (slaUpdate && slaUpdate !== selectedReclamo.sla) body.sla = slaUpdate;
-            if (phoneUpdate !== selectedReclamo.phone) body.phone = phoneUpdate;
-            if (referenceUpdate !== selectedReclamo.reference) body.reference = referenceUpdate;
-            if (newNote) body.newNote = newNote;
-
-            if (Object.keys(body).length === 0) return;
 
             const res = await fetch(`/api/admin/reclamos/${selectedReclamo._id}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-                body: JSON.stringify(body)
+                body: JSON.stringify(updateBody)
             });
 
-            if (!res.ok) throw new Error('Error actualizando');
+            if (!res.ok) {
+                const error = await res.json().catch(() => ({}));
+                throw new Error(error.message || 'Error actualizando');
+            }
             toast.success('Actualizado correctamente');
             
             const updatedReclamo = await res.json();
@@ -135,6 +240,7 @@ export default function ReclamosPage() {
         setSlaUpdate(r.sla ? new Date(r.sla).toISOString().split('T')[0] : '');
         setPhoneUpdate(r.phone || '');
         setReferenceUpdate(r.reference || '');
+        setSaleUpdate(r.saleId || null);
         setNewNote('');
     };
 
@@ -156,17 +262,12 @@ export default function ReclamosPage() {
         return true;
     });
 
-    // Métricas (KPIs)
-    const SLA_LIMIT_HOURS = 48;
+    const today = argentinaDate.format(new Date());
     const stats = {
         abiertos: reclamos.filter(r => r.status === 'abierto').length,
         enCurso: reclamos.filter(r => r.status === 'en_curso').length,
         urgentes: reclamos.filter(r => r.status !== 'cerrado' && r.priority === 'urgent').length,
-        estancados: reclamos.filter(r => {
-            if (r.status === 'cerrado') return false;
-            const hoursSinceLastActivity = (new Date() - new Date(r.lastActivityAt || r.createdAt)) / (1000 * 60 * 60);
-            return hoursSinceLastActivity > SLA_LIMIT_HOURS;
-        }).length
+        vencidos: reclamos.filter(r => isOverdue(r, today)).length
     };
 
     const getStatusBadge = (status) => {
@@ -175,8 +276,7 @@ export default function ReclamosPage() {
             en_curso: 'bg-blue-500/10 text-blue-600',
             cerrado: 'bg-green-500/10 text-green-600'
         };
-        const labels = { abierto: 'Abierto', en_curso: 'En Curso', cerrado: 'Cerrado' };
-        return <span className={`px-2 py-1 rounded-md text-[10px] font-black uppercase ${styles[status]}`}>{labels[status]}</span>;
+        return <span className={`px-2 py-1 rounded-md text-[10px] font-black uppercase ${styles[status]}`}>{statusLabels[status]}</span>;
     };
 
     const getPriorityBadge = (prio) => {
@@ -228,17 +328,17 @@ export default function ReclamosPage() {
                         <div className="text-2xl font-black text-crm-red">{stats.urgentes}</div>
                     </div>
                     <div className="bg-crm-surface border border-crm-border rounded-2xl p-4 flex flex-col justify-between shadow-sm">
-                        <div className="text-crm-fg-muted text-xs font-bold uppercase tracking-wider mb-2 flex items-center gap-2"><AlertCircle size={14}/> Estancados / SLA</div>
-                        <div className="text-2xl font-black text-orange-500">{stats.estancados}</div>
+                        <div className="text-crm-fg-muted text-xs font-bold uppercase tracking-wider mb-2 flex items-center gap-2"><AlertCircle size={14}/> Plazos vencidos</div>
+                        <div className="text-2xl font-black text-orange-500">{stats.vencidos}</div>
                     </div>
                 </div>
 
                 {/* Filtros */}
                 <div className="flex flex-col md:flex-row gap-4 items-center justify-between bg-crm-surface p-4 rounded-2xl border border-crm-border shadow-sm">
-                    <div className="flex gap-2 w-full md:w-auto">
-                        {['abiertos', 'en_curso', 'cerrados'].map(f => (
+                    <div className="flex flex-wrap gap-2 w-full md:w-auto">
+                        {['todos', 'abiertos', 'en_curso', 'cerrados'].map(f => (
                             <button key={f} onClick={() => setFilterStatus(f)} className={`px-4 py-2 rounded-xl text-sm font-bold transition-colors ${filterStatus === f ? 'bg-crm-bg border border-crm-border text-crm-fg shadow-sm' : 'text-crm-fg-muted hover:text-crm-fg'}`}>
-                                {f === 'abiertos' ? 'Abiertos' : f === 'en_curso' ? 'En Curso' : 'Cerrados'}
+                                {f === 'todos' ? 'Todos' : f === 'abiertos' ? 'Abiertos' : f === 'en_curso' ? 'En Curso' : 'Cerrados'}
                             </button>
                         ))}
                     </div>
@@ -288,6 +388,7 @@ export default function ReclamosPage() {
                                 <p className="text-sm text-crm-fg-muted line-clamp-2 mb-4 flex-1">{r.description}</p>
                                 
                                 <div className="flex flex-col gap-2 text-xs text-crm-fg-subtle pt-4 border-t border-crm-border">
+                                    <ResolutionDeadline complaint={r} today={today} />
                                     <div className="flex items-center justify-between font-medium">
                                         <div className="flex items-center gap-1">
                                             <User size={12} /> {getUserDisplayName(r.assignedTo)}
@@ -310,12 +411,12 @@ export default function ReclamosPage() {
             {/* Crear Modal */}
             {isCreateOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-                    <div className="w-full max-w-lg rounded-2xl bg-crm-surface shadow-2xl overflow-hidden flex flex-col">
+                    <div className="w-full max-w-lg max-h-[90vh] rounded-2xl bg-crm-surface shadow-2xl overflow-hidden flex flex-col">
                         <div className="flex items-center justify-between border-b border-crm-border px-6 py-4">
                             <h3 className="text-lg font-black text-crm-fg">Nuevo Reclamo</h3>
                             <button onClick={() => setIsCreateOpen(false)} className="text-crm-fg-muted hover:text-crm-fg">✕</button>
                         </div>
-                        <form onSubmit={handleCreate} className="p-6 space-y-4">
+                        <form onSubmit={handleCreate} className="p-6 space-y-4 overflow-y-auto">
                             <div>
                                 <label className="block text-xs font-bold uppercase tracking-wider text-crm-fg-muted mb-1.5">Título del Reclamo</label>
                                 <input required className="w-full h-11 rounded-xl border border-crm-border bg-crm-bg px-4 text-sm text-crm-fg outline-none focus:border-crm-red"
@@ -357,12 +458,19 @@ export default function ReclamosPage() {
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-bold uppercase tracking-wider text-crm-fg-muted mb-1.5">SLA (Fecha Límite)</label>
-                                    <input type="date" className="w-full h-11 rounded-xl border border-crm-border bg-crm-bg px-4 text-sm text-crm-fg outline-none focus:border-crm-red"
+                                    <label className="block text-xs font-bold uppercase tracking-wider text-crm-fg-muted mb-1.5" htmlFor="create-deadline">Fecha límite de resolución</label>
+                                    <input id="create-deadline" type="date" className="w-full h-11 rounded-xl border border-crm-border bg-crm-bg px-4 text-sm text-crm-fg outline-none focus:border-crm-red"
                                         value={newReclamo.sla} onChange={e => setNewReclamo({...newReclamo, sla: e.target.value})} />
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-bold uppercase tracking-wider text-crm-fg-muted mb-1.5">Prioridad Inicial</label>
+                                    <label htmlFor="create-status" className="block text-xs font-bold uppercase tracking-wider text-crm-fg-muted mb-1.5">Estado inicial</label>
+                                    <select id="create-status" className={fieldClass}
+                                        value={newReclamo.status} onChange={e => setNewReclamo({...newReclamo, status: e.target.value})}>
+                                        {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-bold uppercase tracking-wider text-crm-fg-muted mb-1.5">Prioridad de resolución</label>
                                     <select className="w-full h-11 rounded-xl border border-crm-border bg-crm-bg px-4 text-sm text-crm-fg outline-none"
                                         value={newReclamo.priority} onChange={e => setNewReclamo({...newReclamo, priority: e.target.value})}>
                                         <option value="low">Baja</option>
@@ -380,6 +488,7 @@ export default function ReclamosPage() {
                                     </select>
                                 </div>
                             </div>
+                            <SalePicker token={token} sale={newSale} onChange={setNewSale} />
                             <div className="pt-4 flex justify-end gap-3">
                                 <button type="button" onClick={() => setIsCreateOpen(false)} className="px-4 py-2 text-sm font-bold text-crm-fg-muted hover:text-crm-fg">Cancelar</button>
                                 <button type="submit" className="rounded-xl bg-crm-red-gradient px-6 py-2 text-sm font-black text-white shadow-sm">Crear Reclamo</button>
@@ -416,6 +525,22 @@ export default function ReclamosPage() {
                                 </div>
                             </div>
 
+                            <div className="flex flex-wrap gap-3 text-xs text-crm-fg-muted">
+                                {getPriorityBadge(selectedReclamo.priority)}
+                                <ResolutionDeadline complaint={selectedReclamo} today={today} />
+                            </div>
+
+                            {selectedReclamo.saleId && (
+                                <p className="text-sm text-crm-fg">
+                                    <strong>Venta vinculada</strong>{' '}
+                                    {hasPermission(user, PERMISSIONS.VENTAS_READ) ? (
+                                        <a className="underline" href={`/admin/ventas/${selectedReclamo.saleId._id}`}>
+                                            {saleLabel(selectedReclamo.saleId)}
+                                        </a>
+                                    ) : saleLabel(selectedReclamo.saleId)}
+                                </p>
+                            )}
+
                             {/* Timeline de Notas */}
                             {selectedReclamo.notes && selectedReclamo.notes.length > 0 && (
                                 <div className="space-y-3 bg-crm-bg border border-crm-border rounded-xl p-4">
@@ -436,19 +561,17 @@ export default function ReclamosPage() {
                             {/* Panel Admin / Edición */}
                             {canWrite && selectedReclamo.status !== 'cerrado' ? (
                                 <form onSubmit={handleUpdate} className="border-t border-crm-border pt-4 space-y-4">
-                                    <h4 className="text-xs font-bold uppercase tracking-wider text-crm-fg-muted">Actualizar Estado</h4>
+                                    <h4 className="text-xs font-bold uppercase tracking-wider text-crm-fg-muted">Actualizar reclamo</h4>
                                     <div className="grid grid-cols-2 gap-4">
                                         <div>
                                             <label className="block text-xs font-bold mb-1">Estado</label>
                                             <select className="w-full h-11 rounded-xl border border-crm-border bg-crm-bg px-4 text-sm text-crm-fg outline-none focus:border-crm-red"
                                                 value={statusUpdate} onChange={e => setStatusUpdate(e.target.value)}>
-                                                <option value="abierto">Abierto</option>
-                                                <option value="en_curso">En Curso</option>
-                                                <option value="cerrado">Cerrado / Resuelto</option>
+                                                {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                                             </select>
                                         </div>
                                         <div>
-                                            <label className="block text-xs font-bold mb-1">Prioridad</label>
+                                            <label className="block text-xs font-bold mb-1">Prioridad de resolución</label>
                                             <select className="w-full h-11 rounded-xl border border-crm-border bg-crm-bg px-4 text-sm text-crm-fg outline-none focus:border-crm-red"
                                                 value={priorityUpdate} onChange={e => setPriorityUpdate(e.target.value)}>
                                                 <option value="low">Baja</option>
@@ -469,8 +592,8 @@ export default function ReclamosPage() {
                                             </select>
                                         </div>
                                         <div>
-                                            <label className="block text-xs font-bold mb-1">SLA (Límite)</label>
-                                            <input type="date" className="w-full h-11 rounded-xl border border-crm-border bg-crm-bg px-4 text-sm text-crm-fg outline-none focus:border-crm-red"
+                                            <label className="block text-xs font-bold mb-1" htmlFor="update-deadline">Fecha límite de resolución</label>
+                                            <input id="update-deadline" type="date" className="w-full h-11 rounded-xl border border-crm-border bg-crm-bg px-4 text-sm text-crm-fg outline-none focus:border-crm-red"
                                                 value={slaUpdate} onChange={e => setSlaUpdate(e.target.value)} />
                                         </div>
                                         <div>
@@ -492,6 +615,7 @@ export default function ReclamosPage() {
                                                 value={referenceUpdate} onChange={e => setReferenceUpdate(e.target.value)} />
                                         </div>
                                     </div>
+                                    <SalePicker key={selectedReclamo._id} token={token} sale={saleUpdate} onChange={setSaleUpdate} />
                                     <div>
                                         <label className="block text-xs font-bold mb-1">Añadir Nota / Actualización</label>
                                         <textarea className="w-full rounded-xl border border-crm-border bg-crm-bg p-4 text-sm text-crm-fg outline-none focus:border-crm-red resize-none"
@@ -499,7 +623,7 @@ export default function ReclamosPage() {
                                             value={newNote} onChange={e => setNewNote(e.target.value)} placeholder="Escribe un avance o nota interna..." />
                                     </div>
                                     <div className="flex justify-end pt-2">
-                                        <button type="submit" disabled={statusUpdate === selectedReclamo.status && priorityUpdate === selectedReclamo.priority && !newNote} className="rounded-xl bg-crm-red-gradient px-6 py-2 text-sm font-black text-white shadow-sm disabled:opacity-50">
+                                        <button type="submit" disabled={!hasChanges} className="rounded-xl bg-crm-red-gradient px-6 py-2 text-sm font-black text-white shadow-sm disabled:opacity-50">
                                             Guardar Cambios
                                         </button>
                                     </div>

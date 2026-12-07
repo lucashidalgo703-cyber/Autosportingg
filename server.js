@@ -17361,6 +17361,58 @@ app.delete('/api/admin/my-space/assets/:id', authenticateToken, async (req, res)
 });
 
 // --- RECLAMOS (COMPLAINTS) ROUTES ---
+const complaintSaleFields = 'clientId vehicleId saleDate operationNumber';
+const complaintSaleDetails = [
+    { path: 'clientId', select: 'fullName firstName lastName' },
+    { path: 'vehicleId', select: 'brand name model plateOrVin' }
+];
+const complaintSalePopulation = user => ({
+    path: 'saleId',
+    match: sellerScope(user),
+    select: complaintSaleFields,
+    populate: complaintSaleDetails
+});
+
+const complaintSaleFilter = user => ({
+    ...sellerScope(user),
+    status: { $ne: 'borrador' }
+});
+
+async function validateComplaintSale(saleId, user) {
+    return typeof saleId === 'string' && /^[a-f\d]{24}$/i.test(saleId)
+        && await Sale.exists({ ...complaintSaleFilter(user), _id: saleId });
+}
+
+app.get('/api/admin/reclamos/ventas', authenticateToken, requirePermission(PERMISSIONS.RECLAMOS_WRITE), async (req, res) => {
+    try {
+        await connectDB();
+        const term = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+        const filter = complaintSaleFilter(req.user);
+        if (term) {
+            const regex = new RegExp(escapeRegex(term), 'i');
+            const [clientIds, carIds] = await Promise.all([
+                Client.find({ $or: [{ fullName: regex }, { firstName: regex }, { lastName: regex }] }).distinct('_id'),
+                Car.find({ $or: [{ plateOrVin: regex }, { brand: regex }, { name: regex }, { model: regex }] }).distinct('_id')
+            ]);
+            filter.$or = [
+                { clientId: { $in: clientIds } },
+                { vehicleId: { $in: carIds } },
+                { operationNumber: regex }
+            ];
+            if (/^[a-f\d]{24}$/i.test(term)) filter.$or.push({ _id: term });
+        }
+        const sales = await Sale.find(filter)
+            .select(complaintSaleFields)
+            .populate(complaintSaleDetails)
+            .sort({ saleDate: -1, _id: -1 })
+            .limit(25)
+            .lean();
+        res.json(sales);
+    } catch {
+        res.status(500).json({ message: 'No se pudieron cargar las ventas.' });
+    }
+});
+
 app.get('/api/admin/reclamos', authenticateToken, requirePermission(PERMISSIONS.RECLAMOS_READ), async (req, res) => {
     try {
         await connectDB();
@@ -17374,6 +17426,7 @@ app.get('/api/admin/reclamos', authenticateToken, requirePermission(PERMISSIONS.
             .populate('assignedTo', 'name email')
             .populate('createdBy', 'name email')
             .populate('client', 'fullName firstName lastName phone email')
+            .populate(complaintSalePopulation(req.user))
             .sort({ createdAt: -1 })
             .lean();
 
@@ -17386,7 +17439,7 @@ app.get('/api/admin/reclamos', authenticateToken, requirePermission(PERMISSIONS.
 app.post('/api/admin/reclamos', authenticateToken, requirePermission(PERMISSIONS.RECLAMOS_WRITE), async (req, res) => {
     try {
         await connectDB();
-        const { title, description, priority, assignedTo, client, phone, reference, type, sla } = req.body;
+        const { title, description, status = 'abierto', priority, assignedTo, client, phone, reference, type, sla, saleId } = req.body;
 
         if (!title || title.trim() === '') {
             return res.status(400).json({ message: 'El título del reclamo es obligatorio.' });
@@ -17399,12 +17452,22 @@ app.post('/api/admin/reclamos', authenticateToken, requirePermission(PERMISSIONS
             return res.status(400).json({ message: 'La prioridad seleccionada no es válida.' });
         }
 
+        if (saleId != null && saleId !== '' && !await validateComplaintSale(saleId, req.user)) {
+            return res.status(400).json({ message: 'La venta seleccionada no está disponible.' });
+        }
+
+        if (!['abierto', 'en_curso', 'cerrado'].includes(status)) {
+            return res.status(400).json({ message: 'El estado seleccionado no es válido.' });
+        }
+
         const newComplaint = new Complaint({
             title,
             description,
+            status,
             priority: priority || 'medium',
-            assignedTo,
-            client,
+            assignedTo: assignedTo || null,
+            client: client || null,
+            saleId: saleId || null,
             phone,
             reference,
             type: type || 'Otro',
@@ -17424,8 +17487,13 @@ app.patch('/api/admin/reclamos/:id', authenticateToken, requirePermission(PERMIS
         const reclamo = await Complaint.findById(req.params.id);
         if (!reclamo) return res.status(404).json({ message: 'Reclamo no encontrado' });
 
-        const { status, priority, assignedTo, newNote, phone, reference, type, sla, client } = req.body;
+        const { status, priority, assignedTo, newNote, phone, reference, type, sla, client, saleId } = req.body;
 
+        if (saleId != null && saleId !== '' && !await validateComplaintSale(saleId, req.user)) {
+            return res.status(400).json({ message: 'La venta seleccionada no está disponible.' });
+        }
+
+        if (saleId !== undefined) reclamo.saleId = saleId || null;
         if (status) reclamo.status = status;
         if (priority) reclamo.priority = priority;
         if (assignedTo !== undefined) reclamo.assignedTo = assignedTo || null;
@@ -17448,6 +17516,8 @@ app.patch('/api/admin/reclamos/:id', authenticateToken, requirePermission(PERMIS
         const updatedReclamo = await Complaint.findById(reclamo._id)
             .populate('assignedTo', 'name email')
             .populate('createdBy', 'name email')
+            .populate('client', 'fullName firstName lastName phone email')
+            .populate(complaintSalePopulation(req.user))
             .populate('notes.author', 'name email');
 
         res.json(updatedReclamo);
