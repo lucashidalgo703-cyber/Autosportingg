@@ -183,3 +183,5 @@ export function evaluateNegotiationOffer(context, rawAmount) {
             : `Requiere autorización: faltan ${moneyLabel(difference, currency)} para llegar al piso`;
     return { amount: offered, currency, ...projected, status, difference, message };
 }
+
+export { simulateTradeInNegotiation } from './stockTradeInNegotiation.js';

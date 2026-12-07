@@ -58,7 +58,7 @@ function resolveSaleCommissionAmount(sale, saleCurrency) {
     };
 }
 
-async function loadComparableClosedOperations({ targetCurrency, excludeCarId, exchangeRate }) {
+export async function loadComparableClosedOperations({ targetCurrency, excludeCarId, exchangeRate }) {
     const sales = await Sale.find({
         status: { $in: CLOSED_COMPARABLE_SALE_STATUSES },
         saleCurrency: targetCurrency,

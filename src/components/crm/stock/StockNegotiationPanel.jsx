@@ -1,10 +1,11 @@
 "use client";
 import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Calculator, PencilLine, RefreshCw, Search, Settings2, ShieldAlert, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeftRight, Calculator, PencilLine, RefreshCw, Search, Settings2, ShieldAlert, SlidersHorizontal } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import CrmButton from '../ui/CrmButton';
 import CrmPagination from '../ui/CrmPagination';
 import StockNegotiationRuleEditor from './StockNegotiationRuleEditor';
+import TradeInNegotiationSimulator from './TradeInNegotiationSimulator';
 import { normalizeVehiclePlate } from '../../../utils/vehiclePlate';
 import styles from './StockNegotiationPanel.module.css';
 
@@ -163,11 +164,12 @@ export default function StockNegotiationPanel() {
             throw cause;
         }
     };
-    const rowActions = row => <div className={styles.rowActions}>{isOwner && <CrmButton type="button" variant="secondary" onClick={() => expand(row, 'offer')} disabled={actionsLoading}><Calculator size={15} aria-hidden="true"/>Probar oferta</CrmButton>}{row.canCompletePlate && <CrmButton type="button" variant="secondary" onClick={() => expand(row, 'plate')} disabled={actionsLoading}><PencilLine size={14} aria-hidden="true"/>Completar dominio</CrmButton>}{canConfigure && <CrmButton type="button" variant="ghost" onClick={() => expand(row, 'rule')} disabled={actionsLoading}><Settings2 size={14} aria-hidden="true"/>Mínimo de la unidad</CrmButton>}</div>;
+    const rowActions = row => <div className={styles.rowActions}>{isOwner && <CrmButton type="button" variant="secondary" onClick={() => expand(row, 'offer')} disabled={actionsLoading}><Calculator size={15} aria-hidden="true"/>Probar oferta</CrmButton>}{isOwner && <CrmButton type="button" variant="secondary" onClick={() => expand(row, 'tradein')} disabled={actionsLoading}><ArrowLeftRight size={14} aria-hidden="true"/>Simular permuta</CrmButton>}{row.canCompletePlate && <CrmButton type="button" variant="secondary" onClick={() => expand(row, 'plate')} disabled={actionsLoading}><PencilLine size={14} aria-hidden="true"/>Completar dominio</CrmButton>}{canConfigure && <CrmButton type="button" variant="ghost" onClick={() => expand(row, 'rule')} disabled={actionsLoading}><Settings2 size={14} aria-hidden="true"/>Mínimo de la unidad</CrmButton>}</div>;
     const rowExpanded = row => {
         if (expanded?.id !== row.id) return null;
         if (expanded.mode === 'plate') return row.canCompletePlate ? <PlateEditor row={row} onSave={plate => completePlate(row, plate)} onClose={() => setExpanded(null)}/> : null;
         const economicKey = JSON.stringify([row.id, row.ruleRevision, row.globalRuleRevision, row.floor, row.totalCost, row.publishedPrice, row.commission]);
+        if (expanded.mode === 'tradein') return isOwner ? <TradeInNegotiationSimulator key={'tradein:' + economicKey} row={row} token={token} onClose={() => setExpanded(null)}/> : null;
         return expanded.mode === 'offer' ? (isOwner ? <OfferSimulator key={economicKey} row={row} token={token} onClose={() => setExpanded(null)}/> : null)
             : canConfigure ? <StockNegotiationRuleEditor key={economicKey} row={row} rule={row.overrideRule} inheritedRule={data?.rule} vehicleTitle={titleOf(row)} onSave={rule => updateRule(row, rule)} onRemove={() => updateRule(row, null, true)} onCancel={() => setExpanded(null)}/> : null;
     };

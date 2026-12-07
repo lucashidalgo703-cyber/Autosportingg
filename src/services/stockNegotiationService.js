@@ -4,18 +4,21 @@ import Sale from '../models/Sale.js';
 import Reservation from '../models/Reservation.js';
 import CrmSettings from '../models/CrmSettings.js';
 import StockNegotiationPolicy from '../models/StockNegotiationPolicy.js';
-import { canReadStockNegotiation, canConfigureStockNegotiation, canCompleteStockPlate } from '../utils/adminPermissions.js';
+import { canReadStockNegotiation, canConfigureStockNegotiation, canCompleteStockPlate, canSimulateStockTradeIn } from '../utils/adminPermissions.js';
+import { calculateVehicleDaysBreakdown } from './stockRotationService.js';
+import { loadComparableClosedOperations } from './stockOpportunityCostService.js';
+import { MIN_COMPARABLE_CASES, summarizeComparableOperations } from '../utils/stockOpportunityCost.js';
 import { isMissingVehiclePlate, normalizeVehiclePlate } from '../utils/vehiclePlate.js';
 import { logAudit } from '../utils/auditLogger.js';
 import { isAvailableStock } from '../utils/inventoryStock.js';
-import { calculateStockNegotiation, evaluateNegotiationOffer } from '../utils/stockNegotiation.js';
+import { calculateStockNegotiation, evaluateNegotiationOffer, simulateTradeInNegotiation } from '../utils/stockNegotiation.js';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const idOf = value => String(value?._id || value || '');
 const validId = value => typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value);
 const keyOf = carId => carId ? 'car:' + idOf(carId).toLowerCase() : 'global';
 const normalized = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
-const projection = '_id brand name model year plateOrVin status sold price currency purchasePrice purchaseCurrency tradeInOrigin expenses agencyOwned investor jointOwnership origen origin isSharedInvestment consignador consignedBy purchasePaymentState.totalCost purchasePaymentState.currency purchasePaymentState.isSharedInvestment purchasePaymentState.partnerPercentage purchasePaymentState.agencyCost purchasePaymentState.partnerContribution purchasePaymentState.partnerCompany order createdAt';
+const projection = '_id brand name model year plateOrVin status sold price currency purchasePrice purchaseCurrency tradeInOrigin expenses agencyOwned investor jointOwnership origen origin isSharedInvestment consignador consignedBy purchasePaymentState.totalCost purchasePaymentState.currency purchasePaymentState.isSharedInvestment purchasePaymentState.partnerPercentage purchasePaymentState.agencyCost purchasePaymentState.partnerContribution purchasePaymentState.partnerCompany purchasePaymentState.status purchasePaymentState.modality purchasePaymentState.amountPaid purchasePaymentState.pendingDebt purchasePaymentState.payments vehicleType order createdAt';
 const issue = (field, message) => ({ field, message });
 const actorId = user => mongoose.isValidObjectId(user?.id || user?._id) ? user.id || user._id : null;
 function readAccess(user) { if (!canReadStockNegotiation(user)) fail('No tenés permiso para consultar la negociación del stock.', 403); }
@@ -202,4 +205,65 @@ export async function setVehicleNegotiationRule(user, id, input) {
 export async function clearVehicleNegotiationRule(user, id, input) {
     if (!validId(id)) fail('Unidad no encontrada.', 404);
     const saved = await savePolicy(user, id, input, true); return { overrideRule: ruleDto(saved), revision: saved.revision };
+}
+
+export async function simulateStockTradeInNegotiation(user, id, input = {}) {
+    if (!canSimulateStockTradeIn(user)) fail('Acceso denegado: la simulación de permuta y sus cálculos internos de costos y ganancias están reservados al propietario.', 403);
+    if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Ingresá los datos de la simulación de permuta.');
+    const car = await availableCar(id);
+    const now = new Date();
+    const [related, activeReservation, draftSales] = await Promise.all([
+        relatedData([car]),
+        Reservation.findOne({ vehicleId: car._id, status: 'activa', expiresAt: { $gt: now } }).sort({ createdAt: -1 }).lean(),
+        Sale.find({ vehicleId: car._id, status: 'borrador' }).select('_id status salePrice saleCurrency depositAppliedAmount depositAppliedCurrency commissionSettings saleExpenses').lean()
+    ]);
+    const context = contextFor(car, related);
+    const draftSale = draftSales.length === 1 ? draftSales[0] : null;
+    const targetCurrency = String(input.currency || car.currency || 'ARS').toUpperCase().includes('U') ? 'USD' : 'ARS';
+    const closedOps = await loadComparableClosedOperations({
+        targetCurrency,
+        excludeCarId: car._id,
+        exchangeRate: related.exchangeRate.rate
+    });
+    const outgoingBenchmark = summarizeComparableOperations(closedOps, {
+        currency: targetCurrency,
+        vehicleType: car.vehicleType || 'Auto',
+        targetValue: Number(input.outgoingAgreedPrice) || Number(car.price) || null,
+        minCases: MIN_COMPARABLE_CASES
+    });
+    const incomingBenchmark = summarizeComparableOperations(closedOps, {
+        currency: targetCurrency,
+        vehicleType: input.incomingVehicleType || car.vehicleType || 'Auto',
+        targetValue: Number(input.incomingResaleGross) || Number(input.offeredTradeInValue) || null,
+        minCases: MIN_COMPARABLE_CASES
+    });
+    const daysBreakdown = calculateVehicleDaysBreakdown(car, now);
+    const simulation = simulateTradeInNegotiation({
+        vehicle: car,
+        draftSale,
+        activeReservation,
+        commissionSettings: context.calculation.commissionSettings,
+        saleExpenses: context.calculation.saleExpenses,
+        exchangeRate: related.exchangeRate.rate,
+        legacyTradeInOrigin: context.calculation.legacyTradeInOrigin,
+        daysBreakdown,
+        outgoingBenchmark,
+        incomingBenchmark,
+        cashPolicyRule: context.policy.effectiveRule,
+        input
+    });
+    return {
+        id: idOf(car),
+        vehicle: {
+            id: idOf(car),
+            brand: car.brand || '',
+            model: car.name || car.model || '',
+            year: car.year || null,
+            vehicleType: car.vehicleType || 'Auto',
+            plate: isMissingVehiclePlate(car.plateOrVin) ? '' : String(car.plateOrVin).trim().toUpperCase()
+        },
+        exchangeRateInfo: related.exchangeRate,
+        calculatedAt: now.toISOString(),
+        ...simulation
+    };
 }

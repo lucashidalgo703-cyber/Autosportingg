@@ -301,6 +301,10 @@ export const canReadStrategicRotation = (user) => canReadRentabilidad(user);
 // Strictly reserved to the owner (Propietario) per Stock Intelligence 2.0 scope.
 export const canReadStockOpportunityCost = (user) => Boolean(user && user.role === ROLES.OWNER);
 
+// Trade-in wheel negotiation exposes internal costs, wheel profit, purchase debt and partner cash settlement.
+// Strictly reserved to the owner (Propietario) while cash negotiation preserves its existing role access.
+export const canSimulateStockTradeIn = (user) => Boolean(user && user.role === ROLES.OWNER);
+
 export const canReadRentabilidad = (user) => {
     if (!user) return false;
     if (user.role === ROLES.OWNER) return true;
