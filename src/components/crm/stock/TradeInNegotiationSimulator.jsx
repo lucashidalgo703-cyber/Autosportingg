@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeftRight, CheckCircle2, Clock, Info, ShieldCheck } from 'lucide-react';
 import CrmButton from '../ui/CrmButton';
+import TradeInNegotiationMemorySection from './TradeInNegotiationMemorySection';
 import styles from './StockNegotiationPanel.module.css';
 
 const endpoint = '/api/admin/stock/negotiation';
@@ -48,6 +49,7 @@ export default function TradeInNegotiationSimulator({ row, token, onClose }) {
     const [counterofferMode, setCounterofferMode] = useState('adjust_trade_in');
 
     const [result, setResult] = useState(null);
+    const [lastPayload, setLastPayload] = useState(null);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const current = useRef(0);
@@ -118,7 +120,10 @@ export default function TradeInNegotiationSimulator({ row, token, onClose }) {
             if (!response.ok) {
                 throw new Error(data.message || 'No se pudo simular la permuta.');
             }
-            if (generation === current.current) setResult(data);
+            if (generation === current.current) {
+                setLastPayload(payload);
+                setResult(data);
+            }
         } catch (err) {
             if (generation === current.current) setError(err.message || 'Error al simular la permuta.');
         } finally {
@@ -583,6 +588,17 @@ export default function TradeInNegotiationSimulator({ row, token, onClose }) {
                     )}
                 </div>
             )}
+
+            <TradeInNegotiationMemorySection
+                row={row}
+                token={token}
+                currency={resCurrency}
+                incomingVehicleType={incomingVehicleType}
+                outgoingValue={previewOutgoing || row.publishedPrice}
+                incomingResaleGross={parseNumInput(incomingResaleGross)}
+                lastSimulationPayload={lastPayload}
+                simulationResult={result}
+            />
         </section>
     );
 }

@@ -281,3 +281,25 @@ test('permisos de simulación de permuta: estrictamente owner; admin, ventas, ge
     assert.equal(canSimulateStockTradeIn({ role: ROLES.SOLO_LECTURA }), false);
     assert.equal(canSimulateStockTradeIn(null), false);
 });
+
+test('pre-check seña única: si coexisten reserva activa y borrador con la misma seña aplicada, se cuenta una sola vez', () => {
+    const vehicle = {
+        brand: 'Toyota', name: 'Hilux', vehicleType: 'Pickup', year: 2023,
+        price: 24000000, currency: 'ARS', purchasePrice: 20000000, purchaseCurrency: 'ARS',
+        agencyOwned: true, expenses: [], createdAt: '2026-10-01T12:00:00Z'
+    };
+    const res = simulateTradeInNegotiation({
+        vehicle,
+        activeReservation: { depositAmount: 500000, depositCurrency: 'ARS' },
+        draftSale: { _id: '507f1f77bcf86cd799439099', depositAppliedAmount: 500000, depositAppliedCurrency: 'ARS', saleCurrency: 'ARS' },
+        incomingBenchmark: sampleComparableAutos,
+        input: {
+            currency: 'ARS', outgoingAgreedPrice: 24000000, offeredTradeInValue: 16000000,
+            incomingResaleGross: 16000000, incomingPrepExpenses: 1000000,
+            minWheelProfit: 2000000, minCashAtClose: 7500000
+        }
+    });
+    assert.equal(res.deposits.alreadyCollectedAmount, 500000);
+    assert.equal(res.offer.cashAtClose, 7500000); // 8M - 500k (1 sola vez, nunca 1M)
+    assert.equal(res.offer.wheelOwnNetProfit, 3000000); // ganancia no duplica ni descuenta la seña
+});

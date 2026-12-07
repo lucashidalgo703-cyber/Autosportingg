@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import connectDB from '../config/db.js';
 import { getStockNegotiation, simulateStockNegotiation, simulateStockTradeInNegotiation, setGeneralNegotiationRule, setVehicleNegotiationRule, clearVehicleNegotiationRule, completeStockNegotiationPlate } from '../services/stockNegotiationService.js';
+import { recordTradeInDecisionMemory, linkDecisionMemoryOutcome, findComparableTradeInMemories } from '../services/businessMemoryService.js';
 
 const endpoint = callback => async (req, res) => {
     try { await connectDB(); res.json(await callback(req)); }
@@ -13,6 +14,10 @@ export function createStockNegotiationRouter({ authenticate }) {
         res.set({ 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'X-Content-Type-Options': 'nosniff' }); next();
     }, authenticate);
     router.get('/', endpoint(req => getStockNegotiation(req.user, req.query)));
+    router.get('/memory/comparables', endpoint(req => findComparableTradeInMemories(req.user, req.query)));
+    router.post('/memory/:memoryId/link-outcome', endpoint(req => linkDecisionMemoryOutcome(req.user, req.params.memoryId, req.body || {})));
+    router.post('/memory/:memoryId/refresh-outcome', endpoint(req => linkDecisionMemoryOutcome(req.user, req.params.memoryId, {})));
+    router.post('/:id/memory', endpoint(req => recordTradeInDecisionMemory(req.user, req.params.id, req.body || {})));
     router.put('/rule', endpoint(req => setGeneralNegotiationRule(req.user, req.body)));
     router.put('/:id/rule', endpoint(req => setVehicleNegotiationRule(req.user, req.params.id, req.body)));
     router.delete('/:id/rule', endpoint(req => clearVehicleNegotiationRule(req.user, req.params.id, req.body)));

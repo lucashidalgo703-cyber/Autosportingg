@@ -256,6 +256,8 @@ try {
             assert.equal(denied.json.outgoing, undefined);
             assert.equal(denied.json.offer, undefined);
             assert.equal(denied.json.counteroffers, undefined);
+            assert.deepEqual(Object.keys(denied.json), ['message']);
+            assert.equal(/\d{4,}/.test(JSON.stringify(denied.json)), false);
         }
 
         const unauth = await call('POST', `/api/admin/stock/negotiation/${ownCar._id}/simulate-trade-in`, {

@@ -305,6 +305,9 @@ export const canReadStockOpportunityCost = (user) => Boolean(user && user.role =
 // Strictly reserved to the owner (Propietario) while cash negotiation preserves its existing role access.
 export const canSimulateStockTradeIn = (user) => Boolean(user && user.role === ROLES.OWNER);
 
+// Business decision memory (projections, reasons and closed real outcomes) is reserved to the owner.
+export const canAccessBusinessMemory = (user) => Boolean(user && user.role === ROLES.OWNER);
+
 export const canReadRentabilidad = (user) => {
     if (!user) return false;
     if (user.role === ROLES.OWNER) return true;
