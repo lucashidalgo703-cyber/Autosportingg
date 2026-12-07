@@ -311,6 +311,13 @@ export const canAccessBusinessMemory = (user) => Boolean(user && user.role === R
 // Permanent business audit (financial inconsistencies and manual re-check) is reserved to the owner.
 export const canAccessPermanentAudit = (user) => Boolean(user && user.role === ROLES.OWNER);
 
+// Post-sale warranty cases: operational read/write respects POSTVENTA permissions;
+// human coverage decisions require owner/admin; financial costs & profitability impact require Rentabilidad access.
+export const canReadPostSaleWarranty = (user) => Boolean(user && ([ROLES.OWNER, ROLES.ADMIN].includes(user.role) || hasPermission(user, PERMISSIONS.POSTVENTA_READ)));
+export const canWritePostSaleWarranty = (user) => Boolean(user && ([ROLES.OWNER, ROLES.ADMIN].includes(user.role) || hasPermission(user, PERMISSIONS.POSTVENTA_WRITE)));
+export const canManagePostSaleWarrantyDecision = (user) => Boolean(user && [ROLES.OWNER, ROLES.ADMIN].includes(user.role));
+export const canReadPostSaleWarrantyFinancials = (user) => canReadRentabilidad(user);
+
 export const canReadRentabilidad = (user) => {
     if (!user) return false;
     if (user.role === ROLES.OWNER) return true;

@@ -117,6 +117,7 @@ import { createFinancialPilotRouter } from './src/routes/financialPilotRoutes.js
 import { createCapitalHistoryRouter, capitalHistoryCronHandler } from './src/routes/capitalHistoryRoutes.js';
 import { createAtlasPublicationRouter, atlasPublicationCron } from './src/routes/atlasPublicationRoutes.js';
 import { createPermanentAuditRouter, permanentAuditCron } from './src/routes/permanentAuditRoutes.js';
+import { createPostSaleWarrantyRouter } from './src/routes/postSaleWarrantyRoutes.js';
 import { startLocalPermanentAuditScheduler } from './src/services/permanentAuditService.js';
 import { createAtlasFinancialPlanningRouter } from './src/routes/atlasFinancialPlanningRoutes.js';
 import { createInternalProcedureRouter } from './src/routes/internalProcedureRoutes.js';
@@ -619,6 +620,7 @@ app.use('/api/admin/capital-history', createCapitalHistoryRouter({ authenticate:
 app.use('/api/admin/publication-quality', createAtlasPublicationRouter({ authenticate: authenticateToken }));
 app.get('/api/internal/jobs/publication-quality', atlasPublicationCron);
 app.use('/api/admin/permanent-audit', createPermanentAuditRouter({ authenticate: authenticateToken }));
+app.use('/api/admin/postventa/garantias', createPostSaleWarrantyRouter({ authenticate: authenticateToken }));
 app.get('/api/internal/jobs/permanent-audit', permanentAuditCron);
 app.post('/api/internal/jobs/permanent-audit', permanentAuditCron);
 startLocalPermanentAuditScheduler();

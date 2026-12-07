@@ -17,6 +17,8 @@ import Car from '../models/Car.js';
 import Sale from '../models/Sale.js';
 import Transaction from '../models/Transaction.js';
 import Installment from '../models/Installment.js';
+import PostSaleWarrantyCase from '../models/PostSaleWarrantyCase.js';
+import { computePostSaleWarrantyImpactForSale } from '../utils/postSaleWarranty.js';
 import {
     roundMoney,
     normalizeCurrency,
@@ -212,14 +214,24 @@ async function processSoldVehicle(car, sale, referenceExchangeRate = null) {
         investorPercentage: participation.partnerPercentage
     });
 
-    // Cobros reales vs cuotas pendientes
-    const cashMetrics = await loadSaleCashMetrics(sale);
+    // Cobros reales vs cuotas pendientes + gastos propios de posventa/garantía (una sola vez, devengado)
+    const [cashMetrics, rawWarrantyCases] = await Promise.all([
+        loadSaleCashMetrics(sale),
+        PostSaleWarrantyCase.find({ saleId: sale._id }).lean().catch(() => [])
+    ]);
+    const postSaleWarrantyImpact = computePostSaleWarrantyImpactForSale({
+        warrantyCases: rawWarrantyCases,
+        saleExpenses: sale.saleExpenses || [],
+        vehicleExpenses: car.expenses || [],
+        saleCurrency,
+        exchangeRate: saleRate
+    });
 
     // Costo económico total en moneda de la venta
     const acquisitionCost = commercialProfit.acquisitionCost;
     const vehicleExpensesTotal = commercialProfit.vehicleExpensesTotal;
     const saleExpensesTotal = commercialProfit.saleExpensesTotal;
-    const totalExpenses = commercialProfit.totalExpenses;
+    const totalExpenses = roundMoney(commercialProfit.totalExpenses + postSaleWarrantyImpact.incrementalTotalExpense);
     const totalEconomicCost = acquisitionCost !== null ? roundMoney(acquisitionCost + vehicleExpensesTotal) : null;
     const totalCostWithSaleExpenses = acquisitionCost !== null ? roundMoney(acquisitionCost + totalExpenses) : null;
 
@@ -233,9 +245,16 @@ async function processSoldVehicle(car, sale, referenceExchangeRate = null) {
 
     // Márgenes y rendimiento
     const agreedPrice = commercialProfit.agreedPrice;
-    const netProfit = commercialProfit.netProfit;
-    const agencyNetProfit = commercialProfit.agencyNetProfit;
-    const partnerNetProfit = commercialProfit.investorProfitShare;
+    const netProfit = commercialProfit.netProfit !== null
+        ? roundMoney(commercialProfit.netProfit - postSaleWarrantyImpact.incrementalTotalExpense)
+        : null;
+    const agencyNetProfit = commercialProfit.agencyNetProfit !== null
+        ? roundMoney(commercialProfit.agencyNetProfit - postSaleWarrantyImpact.incrementalOwnExpense)
+        : null;
+    const partnerWarrantyIncremental = roundMoney(postSaleWarrantyImpact.incrementalTotalExpense - postSaleWarrantyImpact.incrementalOwnExpense);
+    const partnerNetProfit = commercialProfit.investorProfitShare !== null
+        ? roundMoney(commercialProfit.investorProfitShare - partnerWarrantyIncremental)
+        : null;
 
     const marginOnCostPct = totalCostWithSaleExpenses > 0 && netProfit !== null
         ? roundMoney((netProfit / totalCostWithSaleExpenses) * 100)
@@ -339,6 +358,15 @@ async function processSoldVehicle(car, sale, referenceExchangeRate = null) {
             currency: saleCurrency,
             type: 'commission'
         },
+        ...(postSaleWarrantyImpact.incrementalOwnExpense > 0 || postSaleWarrantyImpact.totalApprovedOwnExpense > 0 ? [{
+            label: `Gastos propios de posventa y garantía (${postSaleWarrantyImpact.approvedCasesCount} caso(s) aprobados · devengado una sola vez)`,
+            amount: -postSaleWarrantyImpact.incrementalOwnExpense,
+            currency: saleCurrency,
+            type: 'warranty_expense',
+            description: postSaleWarrantyImpact.pendingPaymentOwnExpense > 0
+                ? `Incluye ${saleCurrency} ${postSaleWarrantyImpact.pendingPaymentOwnExpense.toLocaleString('es-AR')} devengado pendiente de pago.`
+                : 'Imputado una sola vez sin duplicar egresos de Caja ni gastos de venta.'
+        }] : []),
         {
             label: 'Margen Comercial Neto de la Operación (Devengado)',
             amount: netProfit,
@@ -405,6 +433,7 @@ async function processSoldVehicle(car, sale, referenceExchangeRate = null) {
         totalCostWithSaleExpenses,
         carExpensesList: car.expenses || [],
         saleExpensesList: sale.saleExpenses || [],
+        postSaleWarranty: postSaleWarrantyImpact,
 
         // Comisión
         commission: {

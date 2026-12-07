@@ -1,8 +1,9 @@
 "use client";
 import toast from 'react-hot-toast';
 import React, { useEffect, useState } from 'react';
-import { Headset, Search, Filter, PhoneCall, CheckCircle, AlertOctagon, Star, MessageSquare } from 'lucide-react';
+import { Headset, Search, Filter, PhoneCall, CheckCircle, AlertOctagon, Star, MessageSquare, ShieldCheck } from 'lucide-react';
 import { useAdminSales } from '../../../hooks/useAdminSales';
+import PostSaleWarrantyPanel from '../../../components/crm/postventa/PostSaleWarrantyPanel';
 
 export default function PostventaPage() {
     const { sales, loading, error, fetchSales, updateSale } = useAdminSales();
@@ -86,7 +87,8 @@ export default function PostventaPage() {
         { id: 'contactados', label: 'Contactados', icon: <PhoneCall size={16} /> },
         { id: 'conformes', label: 'Conformes', icon: <CheckCircle size={16} /> },
         { id: 'incidencias', label: 'Incidencias', icon: <AlertOctagon size={16} /> },
-        { id: 'cerrados', label: 'Cerrados', icon: <Star size={16} /> }
+        { id: 'cerrados', label: 'Cerrados', icon: <Star size={16} /> },
+        { id: 'garantias', label: 'Garantías y reclamos', icon: <ShieldCheck size={16} /> }
     ];
 
     return (
@@ -139,7 +141,9 @@ export default function PostventaPage() {
                 </div>
             )}
 
-            {loading && sales.length === 0 ? (
+            {activeTab === 'garantias' ? (
+                <PostSaleWarrantyPanel deliveredSales={postventas} />
+            ) : loading && sales.length === 0 ? (
                 <div className="flex h-64 items-center justify-center rounded-xl border border-crm-border bg-crm-surface">
                     <div className="h-8 w-8 animate-spin rounded-full border-2 border-crm-border border-b-crm-red" />
                 </div>
