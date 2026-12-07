@@ -4,6 +4,7 @@ import { ShieldAlert, Search, RefreshCw, Filter } from 'lucide-react';
 import PermissionGuard from '../../../components/crm/layout/PermissionGuard';
 import { PERMISSIONS } from '../../../utils/adminPermissions';
 import { useAuth } from '../../../context/AuthContext';
+import PermanentAuditPanel from '../../../components/crm/audit/PermanentAuditPanel';
 
 export default function AuditPage() {
     const { user } = useAuth();
@@ -78,6 +79,8 @@ export default function AuditPage() {
                         <span>Actualizar</span>
                     </button>
                 </div>
+
+                <PermanentAuditPanel user={user} />
 
                 {/* Filters */}
                 <form onSubmit={handleSearch} className="flex flex-col md:flex-row gap-4 mb-6">

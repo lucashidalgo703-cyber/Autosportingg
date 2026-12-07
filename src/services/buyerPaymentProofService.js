@@ -15,6 +15,7 @@ import { roundMoney } from '../utils/saleCommercial.js';
 import { isDepositCollection, isGestoriaCollection, salePrincipalBalance } from '../utils/collectionDestination.js';
 import { inspectPortalUpload, encryptPortalFile, decryptPortalFile, issuePortalFileAccess, verifyPortalFileAccess, lockBuyerPortalMutation } from './buyerPortalFileService.js';
 import { createCollectionRecordingStorage, recordCrmCollection, syncRecordedCollection } from './collectionRecordingService.js';
+import { maybeTriggerPostOperationAudit } from './permanentAuditService.js';
 import { createBuyerPaymentNotificationIndexes, enqueueBuyerPaymentNotification, deliverBuyerPaymentNotification, getBuyerPaymentNotificationSummaries } from './buyerPaymentNotificationService.js';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -221,6 +222,7 @@ export async function reviewPaymentProof(user, id, input) {
     } finally { await session.endSession(); }
     let treasuryIntegration = null;
     if (createdId) treasuryIntegration = await syncRecordedCollection(createdId, user);
+    if (proof?._id && ['confirmed', 'linked'].includes(proof.status)) maybeTriggerPostOperationAudit({ entityType: 'buyer_payment_proof', entityId: proof._id });
     return { proof: proofDto(proof), duplicate, treasuryIntegration };
 }
 

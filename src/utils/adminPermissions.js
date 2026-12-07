@@ -308,6 +308,9 @@ export const canSimulateStockTradeIn = (user) => Boolean(user && user.role === R
 // Business decision memory (projections, reasons and closed real outcomes) is reserved to the owner.
 export const canAccessBusinessMemory = (user) => Boolean(user && user.role === ROLES.OWNER);
 
+// Permanent business audit (financial inconsistencies and manual re-check) is reserved to the owner.
+export const canAccessPermanentAudit = (user) => Boolean(user && user.role === ROLES.OWNER);
+
 export const canReadRentabilidad = (user) => {
     if (!user) return false;
     if (user.role === ROLES.OWNER) return true;

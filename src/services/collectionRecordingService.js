@@ -11,6 +11,7 @@ import Gestoria from '../models/Gestoria.js';
 import CollectionRecordingOperation from '../models/CollectionRecordingOperation.js';
 import { roundMoney } from '../utils/saleCommercial.js';
 import { registerCollectionForTreasury } from './treasuryStrategicService.js';
+import { maybeTriggerPostOperationAudit } from './permanentAuditService.js';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const idOf = value => String(value?._id || value || '');
@@ -161,6 +162,7 @@ export async function recordCrmCollection(user, input, options = {}) {
     try { await session.withTransaction(async () => { result = await collectionInSession(user, input, options, session); }); }
     finally { await session.endSession(); }
     const treasuryIntegration = await syncRecordedCollection(result.transaction._id, user, options);
+    maybeTriggerPostOperationAudit({ entityType: 'collection', entityId: result.transaction._id });
     return { ...result, treasuryIntegration };
 }
 

@@ -11,6 +11,7 @@ import { hasPermission, isSalesRole, PERMISSIONS } from '../utils/adminPermissio
 import { computeCommissionAmount, validateCommissionPercent, roundMoney } from '../utils/saleCommercial.js';
 import { sellerScope, assertSellerAssignment, sellerVehicleDto } from './sellerAccessService.js';
 import { isMySaleOrReservation } from '../utils/saleOwnership.js';
+import { maybeTriggerPostOperationAudit } from './permanentAuditService.js';
 
 export class SaleCompletionError extends Error {
     constructor(message, status = 400, details = {}) {
@@ -290,6 +291,7 @@ export async function completeSaleAtomic({ payload, user, reservationId = null, 
                 ip: request.ip, userAgent: request.userAgent }], { session });
             result = sale.toObject();
         });
+        if (result?._id) maybeTriggerPostOperationAudit({ entityType: 'sale', entityId: result._id });
         return result;
     } catch (error) {
         if (error.code === 20 || /Transaction numbers are only allowed/.test(error.message)) {

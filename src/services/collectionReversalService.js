@@ -6,6 +6,7 @@ import Installment from '../models/Installment.js';
 import Gestoria from '../models/Gestoria.js';
 import Sale from '../models/Sale.js';
 import { roundMoney } from '../utils/saleCommercial.js';
+import { maybeTriggerPostOperationAudit } from './permanentAuditService.js';
 
 // Reverse the same atomic effects as collectionRecordingService. Older movements
 // retain their existing reversal circuit. Treasury allocations are handled by it.
@@ -52,5 +53,6 @@ export async function reverseRecordedCollection(id, user = 'Sistema') {
             result = { transaction: tx, alreadyAnnulled: false };
         });
     } finally { await session.endSession(); }
+    if (result?.transaction?._id) maybeTriggerPostOperationAudit({ entityType: 'collection', entityId: result.transaction._id });
     return result;
 }
