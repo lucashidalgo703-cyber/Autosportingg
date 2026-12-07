@@ -7146,16 +7146,28 @@ app.get('/api/admin/sales/:id/trade-in-chain', authenticateToken, requirePermiss
 
 // --- CRM V2 FINANCE ENDPOINTS ---
 
-// Helper function to resolve CRM V2 Master Account
+// Helper function to resolve CRM V2 Master Account (AUTOSPORT SRL / AUTOSPORT SRL USD)
 async function getOrCreateCrmV2Account(currency) {
-    const accountName = `Caja Principal V2 ${currency}`;
-    let account = await Account.findOne({ name: accountName, currency });
+    const normalizedCurrency = currency === 'USD' ? 'USD' : 'ARS';
+    const preferredName = normalizedCurrency === 'USD' ? 'AUTOSPORT SRL USD' : 'AUTOSPORT SRL';
+    let account = await Account.findOne({
+        isActive: { $ne: false },
+        currency: normalizedCurrency,
+        name: { $regex: /^autosport\s*srl/i }
+    }).sort({ createdAt: 1 });
+
+    if (!account) {
+        account = await Account.findOne({
+            isActive: { $ne: false },
+            currency: normalizedCurrency
+        }).sort({ createdAt: 1 });
+    }
 
     if (!account) {
         account = new Account({
-            name: accountName,
-            type: 'Efectivo',
-            currency: currency,
+            name: preferredName,
+            type: normalizedCurrency === 'ARS' ? 'Banco' : 'Efectivo',
+            currency: normalizedCurrency,
             balance: 0,
             isActive: true
         });

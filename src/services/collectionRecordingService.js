@@ -95,9 +95,28 @@ async function collectionInSession(user, input, options, session) {
         if (!validId(input.accountId)) fail('Cuenta financiera no válida.');
         account = await Account.findById(input.accountId).session(session);
     } else if (!options.requireAccount) {
-        const name = `Caja Principal V2 ${input.currency}`;
-        account = await Account.findOne({ name, currency: input.currency }).session(session);
-        if (!account) [account] = await Account.create([{ name, type: 'Efectivo', currency: input.currency, balance: 0, isActive: true }], { session });
+        const normalizedCurrency = input.currency === 'USD' ? 'USD' : 'ARS';
+        const preferredName = normalizedCurrency === 'USD' ? 'AUTOSPORT SRL USD' : 'AUTOSPORT SRL';
+        account = await Account.findOne({
+            isActive: { $ne: false },
+            currency: normalizedCurrency,
+            name: { $regex: /^autosport\s*srl/i }
+        }).sort({ createdAt: 1 }).session(session);
+        if (!account) {
+            account = await Account.findOne({
+                isActive: { $ne: false },
+                currency: normalizedCurrency
+            }).sort({ createdAt: 1 }).session(session);
+        }
+        if (!account) {
+            [account] = await Account.create([{
+                name: preferredName,
+                type: normalizedCurrency === 'ARS' ? 'Banco' : 'Efectivo',
+                currency: normalizedCurrency,
+                balance: 0,
+                isActive: true
+            }], { session });
+        }
     }
     if (!account || account.isActive === false || account.currency !== input.currency) fail('Seleccioná una cuenta activa de la misma moneda que el cobro.');
     const transactionId = options.transactionId || new mongoose.Types.ObjectId();

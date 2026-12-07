@@ -683,7 +683,7 @@ export default function FinanceMovements({
                         Todavía no hay cuentas activas cargadas. Creá <strong className="text-crm-fg">AUTOSPORT SRL</strong> para registrar cobros y seguir la caja en vivo.
                     </div>
                 ) : (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${activeAccounts.length > 2 ? 'lg:grid-cols-4' : ''}`}>
                         {activeAccounts.map((acc) => {
                             const isPrimary = isAutosportAccount(acc);
                             const isSelected = String(filters.accountId || 'todas') === String(acc._id);
@@ -729,7 +729,7 @@ export default function FinanceMovements({
                                         <div className="mt-2 flex items-center gap-1.5">
                                             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]" />
                                             <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
-                                                Cuenta principal de cobros
+                                                {acc.currency === 'USD' ? 'Caja principal en dólares' : 'Caja principal en pesos'}
                                             </span>
                                         </div>
                                     ) : (
