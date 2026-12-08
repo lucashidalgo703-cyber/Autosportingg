@@ -8,6 +8,8 @@ import { useAuth } from '../../../context/AuthContext';
 import { workshopFetch } from '../../../utils/workshopApiClient';
 import WorkshopOrdersView from '../../../components/crm/workshop/WorkshopOrdersView';
 import WorkshopConfigModal from '../../../components/crm/workshop/WorkshopConfigModal';
+import DashboardRecordLink from '../../../components/crm/ui/DashboardRecordLink';
+import WorkshopOrderDetail from '../../../components/crm/workshop/WorkshopOrderDetail';
 import WorkshopOrderModal from '../../../components/crm/workshop/WorkshopOrderModal';
 import toast from 'react-hot-toast';
 
@@ -180,6 +182,10 @@ export default function WorkshopPage() {
                     </div>
                 </div>
             </div>
+
+            <DashboardRecordLink parameter="orden">
+                {(id, close) => <WorkshopOrderDetail key={id} isOpen orderId={id} onClose={close} onRefresh={handleRefresh} />}
+            </DashboardRecordLink>
 
             {/* Modals */}
             <WorkshopConfigModal 

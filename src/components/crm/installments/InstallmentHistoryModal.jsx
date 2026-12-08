@@ -10,23 +10,35 @@ export default function InstallmentHistoryModal({
 }) {
     const [loading, setLoading] = useState(false);
     const [data, setData] = useState(null);
+    const [error, setError] = useState(null);
 
     useEffect(() => {
+        const controller = new AbortController();
+        setData(null);
+        setError(null);
         if (isOpen && installmentId) {
             setLoading(true);
             const token = localStorage.getItem('token');
             fetch(`/api/admin/installments/${installmentId}/history`, {
-                headers: { 'Authorization': `Bearer ${token}` }
+                headers: { Authorization: `Bearer ${token}` },
+                cache: 'no-store',
+                signal: controller.signal
             })
-                .then(res => res.json())
-                .then(res => {
-                    if (res.ok) setData(res);
+                .then(async response => {
+                    if (response.status === 404) throw new Error('Cuota no encontrada.');
+                    if (!response.ok) throw new Error('No se pudo cargar el historial de esta cuota.');
+                    const result = await response.json();
+                    if (!result.ok || !result.installment) throw new Error('Historial no disponible.');
+                    if (!controller.signal.aborted) setData(result);
                 })
-                .catch(err => console.error(err))
-                .finally(() => setLoading(false));
-        } else {
-            setData(null);
+                .catch(err => {
+                    if (!controller.signal.aborted) setError(err.message);
+                })
+                .finally(() => {
+                    if (!controller.signal.aborted) setLoading(false);
+                });
         }
+        return () => controller.abort();
     }, [isOpen, installmentId]);
 
     if (!isOpen) return null;
@@ -50,7 +62,7 @@ export default function InstallmentHistoryModal({
                         <div>
                             <h3 className="text-base font-bold text-white">Historial de Cuota</h3>
                             <p className="text-xs text-neutral-400">
-                                {inst ? `Cuota #${inst.installmentNumber} — ${curr} ${Number(inst.amount || 0).toLocaleString('es-AR')}` : 'Cargando historial...'}
+                                {inst ? `Cuota #${inst.installmentNumber} — ${curr} ${Number(inst.amount || 0).toLocaleString('es-AR')}` : (error ? 'Detalle de la cuota' : 'Cargando historial...')}
                             </p>
                         </div>
                     </div>
@@ -69,7 +81,9 @@ export default function InstallmentHistoryModal({
                             <div className="w-6 h-6 border-2 border-blue-500/30 border-t-blue-500 rounded-full animate-spin" />
                             <span className="text-xs">Cargando historial...</span>
                         </div>
-                    ) : (
+                    ) : error ? (
+                        <p role="alert" className="text-sm text-red-400">{error}</p>
+                    ) : inst && (
                         <>
                             {/* Cronograma Original */}
                             <div className="bg-black/40 border border-neutral-800/80 rounded-xl p-4">

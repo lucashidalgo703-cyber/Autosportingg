@@ -9,6 +9,8 @@ import { hasPermission, PERMISSIONS } from '../../utils/adminPermissions';
 
 import GeneralDashboardSote from '../../components/crm/dashboard/GeneralDashboardSote';
 import CockpitCeoSote from '../../components/crm/dashboard/CockpitCeoSote';
+import DashboardPendingPanel from '../../components/crm/dashboard/DashboardPendingPanel';
+import PhysicalCashEstimatePanel from '../../components/crm/dashboard/PhysicalCashEstimatePanel';
 import LoadingSkeleton from '../../components/crm/ui/LoadingSkeleton';
 
 export default function AdminDashboardPage() {
@@ -82,6 +84,11 @@ export default function AdminDashboardPage() {
                     <BarChart3 size={14} />
                     Dashboard general
                 </button>
+            </div>
+
+            <div className="mb-4 space-y-3">
+                <DashboardPendingPanel user={user} hideAmounts={hideAmounts} stockCars={data?.cars} />
+                <PhysicalCashEstimatePanel user={user} hideAmounts={hideAmounts} />
             </div>
 
             {loading ? (

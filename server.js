@@ -16,6 +16,7 @@ import AnalyticsEvent from './src/models/AnalyticsEvent.js';
 import CustomerVehicle from './src/models/CustomerVehicle.js';
 import WorkshopProvider from './src/models/WorkshopProvider.js';
 import WorkshopOrder, { canTransition } from './src/models/WorkshopOrder.js';
+import { getDashboardPendientes } from './src/services/dashboardPendientes.js';
 import WorkshopProviderQuote from './src/models/WorkshopProviderQuote.js';
 import WorkshopEstimate from './src/models/WorkshopEstimate.js';
 import { toWorkshopProviderDto, toCustomerVehicleDto, toWorkshopOrderDto, toWorkshopProviderQuoteDto, toWorkshopEstimateDto } from './src/utils/workshopDtos.js';
@@ -62,6 +63,7 @@ import * as xlsx from 'xlsx';
 import { getInfoAutoConfig, saveInfoAutoConfig, testInfoAutoConnection, fetchInfoAutoPrice, syncCarInfoAuto, syncAllStockInfoAuto } from './src/services/infoAutoService.js';
 import FinanceRecurringRule from './src/models/FinanceRecurringRule.js';
 import CashCount from './src/models/CashCount.js';
+import { createPhysicalCashEstimateRouter } from './src/routes/physicalCashEstimateRoutes.js';
 import DailyCashClose from './src/models/DailyCashClose.js';
 import BankReconciliation from './src/models/BankReconciliation.js';
 import { uploadScreenshotReconciliation, confirmReconciliationDecisions, getPopulatedReconciliation, loadCandidateTransactions, findBestMatchingTransaction, updateTransactionUserDetail } from './src/services/bankReconciliationService.js';
@@ -2220,6 +2222,18 @@ app.get('/api/admin/cars', authenticateToken, requirePermission(PERMISSIONS.STOC
 });
 
 // GET dashboard upcoming dues (vencimientos próximos)
+app.get('/api/admin/dashboard/pendientes', authenticateToken, async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    try {
+        await connectDB();
+        res.json(await getDashboardPendientes(req.user, req.query));
+    } catch (error) {
+        if (error.status === 400 || error.status === 403) return res.status(error.status).json({ message: error.message });
+        console.error('Error al leer los pendientes del dashboard:', error.message);
+        res.status(500).json({ message: 'No se pudieron cargar los pendientes.' });
+    }
+});
+
 app.get('/api/admin/dashboard/upcoming-dues', authenticateToken, requirePermission(PERMISSIONS.FINANZAS_READ), async (req, res) => {
     try {
         await connectDB();
@@ -14376,6 +14390,8 @@ app.delete('/api/admin/finance/fixed-expenses/:id', authenticateToken, requirePe
 });
 
 // --- ARQUEOS Y CIERRE DE CAJA ---
+
+app.use('/api/admin/dashboard/physical-cash-estimates', createPhysicalCashEstimateRouter(authenticateToken));
 
 app.get('/api/admin/finance/cash-counts', authenticateToken, requirePermission(PERMISSIONS.FINANZAS_READ), async (req, res) => {
     try {

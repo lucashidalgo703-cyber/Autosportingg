@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
+import { useSearchParams, useRouter } from 'next/navigation';
 import { AlertTriangle, Plus, Search, Pencil, ChevronRight, CalendarClock, CarFront, Clock, CheckCircle2, User, FileText, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import PermissionGuard from '../../../components/crm/layout/PermissionGuard';
@@ -103,22 +104,60 @@ function SalePicker({ token, sale, onChange }) {
 }
 
 export default function ReclamosPage() {
+    return (
+        <PermissionGuard permission={PERMISSIONS.RECLAMOS_READ}>
+            <Suspense fallback={<p className="p-4 text-sm text-crm-fg-muted">Cargando reclamos…</p>}>
+                <ReclamosContent />
+            </Suspense>
+        </PermissionGuard>
+    );
+}
+
+function ReclamosContent() {
+    const params = useSearchParams();
+    const router = useRouter();
+    const linkedId = params.get('reclamo')?.toLowerCase() ?? null;
+    const newFromDashboard = linkedId === null && params.get('nuevo') === '1';
     const { user, token } = useAuth();
     const canWrite = hasPermission(user, PERMISSIONS.RECLAMOS_WRITE);
 
     const [reclamos, setReclamos] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
     const [filterStatus, setFilterStatus] = useState('todos');
     const [searchTerm, setSearchTerm] = useState('');
     const [filterPriority, setFilterPriority] = useState('all');
 
     // Modals
     const [isCreateOpen, setIsCreateOpen] = useState(false);
-    const [selectedReclamo, setSelectedReclamo] = useState(null);
+    const [selectedRow, setSelectedReclamo] = useState(null);
+    const selectedReclamo = linkedId !== null && selectedRow?._id !== linkedId
+        ? reclamos.find(item => item._id === linkedId)
+        : selectedRow;
+
+    function clearDashboardLink() {
+        if (linkedId === null && !newFromDashboard) return;
+        const url = new URL(window.location.href);
+        url.searchParams.delete('reclamo');
+        url.searchParams.delete('nuevo');
+        router.replace(url.pathname + url.search + url.hash, { scroll: false });
+    }
+
+    function closeCreate() {
+        setIsCreateOpen(false);
+        clearDashboardLink();
+    }
+
+    function closeDetail() {
+        setSelectedReclamo(null);
+        setEditingId(null);
+        clearDashboardLink();
+    }
 
     // Form states
     const [newReclamo, setNewReclamo] = useState({ title: '', description: '', status: 'abierto', priority: 'medium', client: '', phone: '', reference: '', type: 'Otro', sla: '', assignedTo: '' });
-    const [editing, setEditing] = useState(false);
+    const [editingId, setEditingId] = useState(null);
+    const editing = Boolean(canWrite && selectedReclamo && selectedReclamo._id === editingId);
     const [titleUpdate, setTitleUpdate] = useState('');
     const [descriptionUpdate, setDescriptionUpdate] = useState('');
     const [statusUpdate, setStatusUpdate] = useState('');
@@ -150,7 +189,9 @@ export default function ReclamosPage() {
             if (!res.ok) throw new Error('Error cargando reclamos');
             const data = await res.json();
             setReclamos(data);
+            setLoadError(false);
         } catch (error) {
+            setLoadError(true);
             toast.error(error.message);
         } finally {
             setLoading(false);
@@ -174,6 +215,7 @@ export default function ReclamosPage() {
 
     const handleCreate = async (e) => {
         e.preventDefault();
+        if (!canWrite) return;
         try {
             const res = await fetch(`/api/admin/reclamos`, {
                 method: 'POST',
@@ -185,7 +227,7 @@ export default function ReclamosPage() {
                 throw new Error(errData.message || 'Error al crear reclamo');
             }
             toast.success('Reclamo registrado con éxito');
-            setIsCreateOpen(false);
+            closeCreate();
             setNewSale(null);
             setNewReclamo({ title: '', description: '', status: 'abierto', priority: 'medium', client: '', phone: '', reference: '', type: 'Otro', sla: '', assignedTo: '' });
             fetchReclamos();
@@ -195,7 +237,7 @@ export default function ReclamosPage() {
     };
 
     const updateBody = {};
-    if (selectedReclamo) {
+    if (editing && selectedReclamo) {
         if (titleUpdate.trim() !== selectedReclamo.title.trim()) updateBody.title = titleUpdate.trim();
         if (descriptionUpdate.trim() !== selectedReclamo.description.trim()) updateBody.description = descriptionUpdate.trim();
         if (statusUpdate !== selectedReclamo.status) updateBody.status = statusUpdate;
@@ -236,8 +278,9 @@ export default function ReclamosPage() {
     };
 
     const openManageModal = (r, edit = false) => {
+        if (linkedId !== null && linkedId !== r._id) clearDashboardLink();
         setSelectedReclamo(r);
-        setEditing(canWrite && edit);
+        setEditingId(canWrite && edit ? r._id : null);
         setTitleUpdate(r.title || '');
         setDescriptionUpdate(r.description || '');
         setStatusUpdate(r.status);
@@ -299,7 +342,6 @@ export default function ReclamosPage() {
     };
 
     return (
-        <PermissionGuard permission={PERMISSIONS.RECLAMOS_READ}>
             <div className="flex h-[calc(100vh-64px)] w-full flex-col bg-crm-bg p-4 md:p-6 overflow-y-auto">
             <div className="max-w-7xl mx-auto w-full space-y-6">
                 
@@ -319,6 +361,19 @@ export default function ReclamosPage() {
                         </button>
                     )}
                 </div>
+
+                {linkedId !== null && !loading && !selectedReclamo && (
+                    <p role="status" className="flex items-center justify-between gap-3 rounded-xl border border-crm-border bg-crm-surface p-3 text-sm">
+                        {loadError ? 'No se pudo cargar el reclamo.' : 'El reclamo solicitado no está disponible.'}
+                        <button type="button" onClick={clearDashboardLink} className="font-semibold">Cerrar</button>
+                    </p>
+                )}
+                {newFromDashboard && !canWrite && (
+                    <p role="status" className="flex items-center justify-between gap-3 rounded-xl border border-crm-border bg-crm-surface p-3 text-sm">
+                        Tu perfil puede consultar reclamos. Para crear uno necesitás permiso de edición.
+                        <button type="button" onClick={clearDashboardLink} className="font-semibold">Cerrar</button>
+                    </p>
+                )}
 
                 {/* KPIs */}
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
@@ -442,12 +497,12 @@ export default function ReclamosPage() {
             </div>
 
             {/* Crear Modal */}
-            {isCreateOpen && (
+            {canWrite && (isCreateOpen || newFromDashboard) && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
                     <div className="w-full max-w-lg max-h-[90vh] rounded-2xl bg-crm-surface shadow-2xl overflow-hidden flex flex-col">
                         <div className="flex items-center justify-between border-b border-crm-border px-6 py-4">
                             <h3 className="text-lg font-black text-crm-fg">Nuevo Reclamo</h3>
-                            <button onClick={() => setIsCreateOpen(false)} className="text-crm-fg-muted hover:text-crm-fg">✕</button>
+                            <button onClick={closeCreate} className="text-crm-fg-muted hover:text-crm-fg">✕</button>
                         </div>
                         <form onSubmit={handleCreate} className="p-6 space-y-4 overflow-y-auto">
                             <div>
@@ -523,7 +578,7 @@ export default function ReclamosPage() {
                             </div>
                             <SalePicker token={token} sale={newSale} onChange={setNewSale} />
                             <div className="pt-4 flex justify-end gap-3">
-                                <button type="button" onClick={() => setIsCreateOpen(false)} className="px-4 py-2 text-sm font-bold text-crm-fg-muted hover:text-crm-fg">Cancelar</button>
+                                <button type="button" onClick={closeCreate} className="px-4 py-2 text-sm font-bold text-crm-fg-muted hover:text-crm-fg">Cancelar</button>
                                 <button type="submit" className="rounded-xl bg-crm-red-gradient px-6 py-2 text-sm font-black text-white shadow-sm">Crear Reclamo</button>
                             </div>
                         </form>
@@ -539,7 +594,7 @@ export default function ReclamosPage() {
                             <h3 id="complaint-dialog-title" className="text-lg font-black text-crm-fg flex flex-wrap items-center gap-3">
                                 {getStatusBadge(selectedReclamo.status)} {editing ? 'Editar reclamo' : 'Detalle del reclamo'}
                             </h3>
-                            <button type="button" aria-label="Cerrar detalle" onClick={() => setSelectedReclamo(null)} className="text-crm-fg-muted hover:text-crm-fg">✕</button>
+                            <button type="button" aria-label="Cerrar detalle" onClick={closeDetail} className="text-crm-fg-muted hover:text-crm-fg">✕</button>
                         </div>
                         <div className="p-6 overflow-y-auto space-y-6">
                             {!editing && (
@@ -686,6 +741,5 @@ export default function ReclamosPage() {
                 </div>
             )}
             </div>
-        </PermissionGuard>
     );
 }

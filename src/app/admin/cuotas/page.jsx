@@ -31,6 +31,7 @@ import { hasPermission, PERMISSIONS } from '../../../utils/adminPermissions';
 import CrmBadge from '../../../components/crm/ui/CrmBadge';
 import RescheduleInstallmentModal from '../../../components/crm/installments/RescheduleInstallmentModal';
 import CancelRescheduleModal from '../../../components/crm/installments/CancelRescheduleModal';
+import DashboardRecordLink from '../../../components/crm/ui/DashboardRecordLink';
 import InstallmentHistoryModal from '../../../components/crm/installments/InstallmentHistoryModal';
 import PayInstallmentModal from '../../../components/crm/installments/PayInstallmentModal';
 import MonthlyPlanModal from '../../../components/crm/installments/MonthlyPlanModal';
@@ -726,6 +727,12 @@ export default function CuotasPage() {
                 installment={cancelModalItem}
                 onSuccess={fetchMonthlyData}
             />
+
+            {hasPermission(user, PERMISSIONS.FINANZAS_READ) && (
+                <DashboardRecordLink parameter="cuota">
+                    {(id, close) => <InstallmentHistoryModal key={id} isOpen installmentId={id} onClose={close} />}
+                </DashboardRecordLink>
+            )}
 
             {/* Modal de Historial */}
             <InstallmentHistoryModal

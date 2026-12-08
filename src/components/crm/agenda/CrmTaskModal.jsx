@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, Calendar, Clock, Handshake, Tag, Target, User, X } from 'lucide-react';
+import { isActiveStock } from '../../../utils/inventoryStock';
 
 const CALENDAR_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#3b82f6', '#8b5cf6', '#ec4899', '#14b8a6'];
 const CALENDAR_TYPE_OPTIONS = [
@@ -22,6 +23,7 @@ const NOTIFY_OPTIONS = [
 
 const toInputDate = (value) => {
     if (!value) return '';
+    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value)) return value.slice(0, 10);
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return '';
     return [
@@ -38,7 +40,7 @@ function CalendarLabel({ children }) {
     return <label className={calendarLabelClass}>{children}</label>;
 }
 
-export default function CrmTaskModal({ isOpen, onClose, task, onSave, defaultData }) {
+export default function CrmTaskModal({ isOpen, onClose, task, onSave, defaultData, vehicleOptions = [] }) {
     const [formData, setFormData] = useState({
         title: '',
         description: '',
@@ -152,7 +154,8 @@ export default function CrmTaskModal({ isOpen, onClose, task, onSave, defaultDat
 
             if (defaultData?.saleId) taskData.saleId = defaultData.saleId;
             if (defaultData?.clientId) taskData.clientId = defaultData.clientId;
-            if (defaultData?.vehicleId) taskData.vehicleId = defaultData.vehicleId;
+            const vehicleId = formData.vehicleId || defaultData?.vehicleId;
+            if (vehicleId) taskData.vehicleId = vehicleId;
             if (defaultData?.installmentId) taskData.installmentId = defaultData.installmentId;
             if (defaultData?.leadId) taskData.leadId = defaultData.leadId;
         }
@@ -357,8 +360,22 @@ export default function CrmTaskModal({ isOpen, onClose, task, onSave, defaultDat
 
                                     <div>
                                         <CalendarLabel>{'Veh\u00edculo del stock'}</CalendarLabel>
-                                        <select className={`${calendarFieldClass} h-9 cursor-pointer appearance-none pr-8`} defaultValue="Sin vehiculo">
-                                            <option>Sin vehiculo</option>
+                                        <select
+                                            aria-label="Vehículo del stock"
+                                            className={`${calendarFieldClass} h-9 cursor-pointer appearance-none pr-8`}
+                                            value={formData.vehicleId || ''}
+                                            onChange={e => {
+                                                const vehicleId = e.target.value;
+                                                const vehicleDescription = vehicleId ? e.target.selectedOptions[0].text : '';
+                                                setFormData(current => ({ ...current, vehicleId, vehicleDescription }));
+                                            }}
+                                        >
+                                            <option value="">Sin vehículo</option>
+                                            {vehicleOptions.filter(isActiveStock).map(car => (
+                                                <option key={car._id || car.id} value={car._id || car.id}>
+                                                    {[car.brand, car.name || car.model, car.year, car.plateOrVin || car.plate].filter(Boolean).join(' ')}
+                                                </option>
+                                            ))}
                                         </select>
                                     </div>
 

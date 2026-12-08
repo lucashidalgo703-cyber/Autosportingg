@@ -18,7 +18,6 @@ import {
     Star,
     TrendingUp,
 } from 'lucide-react';
-import UpcomingDuesPanel from './UpcomingDuesPanel';
 import AnnualBillingPanel from './AnnualBillingPanel';
 import MonthlyGainPanel from './MonthlyGainPanel';
 
@@ -236,16 +235,14 @@ export default function CockpitCeoSote({ metrics, canSeeFinancials = false, user
                         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-300">
                             <AlertTriangle size={16} />
                         </span>
-                        <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-crm-fg-muted">Pendientes</p>
+                        <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-crm-fg-muted">Stock y gestoría</p>
                     </div>
                     <p className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
                         <Check size={16} />
-                        Estás al día - no hay nada pendiente de tu parte.
+                        Sin patentes ni libres de deuda pendientes.
                     </p>
                 </section>
             )}
-
-            <UpcomingDuesPanel user={user} hideAmounts={hideAmounts} />
 
             <section
                 className="relative overflow-hidden rounded-2xl border border-indigo-400/30 p-5 text-white shadow-sm"

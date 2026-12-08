@@ -22,7 +22,6 @@ import {
     Warehouse,
     Wallet
 } from 'lucide-react';
-import UpcomingDuesPanel from './UpcomingDuesPanel';
 import AnnualBillingPanel from './AnnualBillingPanel';
 
 const toneClasses = {
@@ -768,13 +767,7 @@ export default function GeneralDashboardSote({ metrics, canSeeFinancials = false
                 canSeeFinancials={canSeeFinancials}
             />
             <LeadResponsePanel />
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <Panel title="Agenda - proximos 7 dias" subtitle="Todo lo que viene esta semana" href="/admin/agenda" icon={CalendarClock} className="min-h-[399px]">
-                    <EmptyState title="Sin eventos proximos" text="No hay nada agendado para los proximos 7 dias." icon={CalendarClock} />
-                </Panel>
-                <DeadlinesPanel patentesPendientes={patentesPendientes} />
-            </div>
-            <UpcomingDuesPanel user={user} hideAmounts={hideAmounts} />
+            <DeadlinesPanel patentesPendientes={patentesPendientes} />
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <TopSellersPanel user={user} />
                 <SalesLastSixPanel sales={sales?.length ? sales : (metrics?.sales || [])} selectedDate={selectedDate} />

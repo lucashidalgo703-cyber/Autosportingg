@@ -2,7 +2,7 @@
 import toast from 'react-hot-toast';
 import Link from 'next/link';
 import { useAuth } from '../../../context/AuthContext';
-import { canReadPublicationQuality } from '../../../utils/adminPermissions';
+import { canReadPublicationQuality, hasPermission, PERMISSIONS } from '../../../utils/adminPermissions';
 import { useRouter } from 'next/navigation';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useAdminLeads } from '../../../hooks/useAdminLeads';
 import { useAdminCrmTasks } from '../../../hooks/useAdminCrmTasks';
+import DashboardRecordLink from '../../../components/crm/ui/DashboardRecordLink';
 import CrmTaskModal from '../../../components/crm/agenda/CrmTaskModal';
 
 const MONTHS = [
@@ -596,6 +597,42 @@ export default function AdminAgendaPage() {
                     </button>
                 </div>
             )}
+
+            <DashboardRecordLink parameter="tarea">
+                {(id, close) => {
+                    const task = crmTasks.find(item => String(item._id) === id);
+                    return (
+                        <section aria-label="Tarea seleccionada" className="rounded-xl border border-crm-border bg-crm-surface p-4">
+                            <div className="flex items-start justify-between gap-4">
+                                <strong className="text-sm">{task?.title || 'Tarea de Agenda'}</strong>
+                                <button type="button" onClick={close} className="text-xs font-semibold text-crm-fg-muted">Cerrar</button>
+                            </div>
+                            {task ? (
+                                <>
+                                    <p className="mt-2 text-xs text-crm-fg-muted">{formatEventDate(parseDate(task.dueDate))} · {task.status}</p>
+                                    {task.description && <p className="mt-2 whitespace-pre-line text-sm">{task.description}</p>}
+                                    {hasPermission(user, PERMISSIONS.AGENDA_WRITE) && (
+                                        <div className="mt-3 flex flex-wrap gap-2">
+                                            <button type="button" onClick={() => handleEditCrmTask(task)} className="rounded-lg border border-crm-border px-3 py-2 text-xs font-semibold">
+                                                Abrir tarea
+                                            </button>
+                                            {task.status === 'pendiente' && task.source !== 'publication_quality' && (
+                                                <button type="button" disabled={loadingTasks} onClick={() => handleCompleteCrmTask(task._id)} className="rounded-lg bg-crm-red px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                                                    Marcar como hecha
+                                                </button>
+                                            )}
+                                        </div>
+                                    )}
+                                </>
+                            ) : (
+                                <p role="status" className="mt-2 text-sm text-crm-fg-muted">
+                                    {loadingTasks ? 'Cargando la tarea…' : errorTasks ? 'No se pudo cargar la tarea.' : 'La tarea no está disponible en tu agenda.'}
+                                </p>
+                            )}
+                        </section>
+                    );
+                }}
+            </DashboardRecordLink>
 
             {errorTasks && (
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">
