@@ -93,13 +93,23 @@ export default function SaleInstallmentsPanel({ sale, saleFinanceData }) {
     const handleSaveSingle = async (data) => {
         try {
             if (modalMode === 'edit' && selectedInst && selectedInst._id) {
-                await updateInstallment(selectedInst._id, data);
+                const updated = await updateInstallment(selectedInst._id, data);
+                if (updated?.cashSync?.adjusted) {
+                    const curr = updated.cashSync.currency === 'USD' ? 'USD' : '$';
+                    const sign = updated.cashSync.delta > 0 ? '+' : '-';
+                    const accNames = (updated.cashSync.accountsAffected || []).map(a => a.accountName).filter(Boolean).join(', ');
+                    toast.success(`Cuota actualizada y Caja ajustada${accNames ? ` en ${accNames}` : ''} (${sign}${curr} ${Math.abs(updated.cashSync.delta).toLocaleString('es-AR')})`);
+                } else {
+                    toast.success('Cuota actualizada correctamente');
+                }
             } else {
                 await createInstallment(data);
+                toast.success('Cuota creada correctamente');
             }
             await loadData();
             setIsSingleModalOpen(false);
         } catch (err) {
+            toast.error(err.message || 'Error al guardar la cuota');
             console.error(err.message);
         }
     };

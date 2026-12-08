@@ -75,6 +75,7 @@ try {
 
     // Cuotas 13 a 18 pendientes en 2027
     let inst13;
+    let inst14;
     for (let n = 13; n <= 18; n++) {
         const doc = await Installment.create({
             saleId: sale._id,
@@ -87,6 +88,7 @@ try {
             dueDate: new Date(Date.UTC(2027, n - 13, 9, 15, 0, 0))
         });
         if (n === 13) inst13 = doc;
+        if (n === 14) inst14 = doc;
     }
 
     let createdTxId;
@@ -187,7 +189,67 @@ try {
         assert.match(res.json.transaction.concept, /Cuota #13 de 18/);
     });
 
-    console.log(`PASS: ${passed} installment payment, client/vehicle/plan-progress & pending receipt scenarios.`);
+    await test('editar importe de cuota YA COBRADA ajusta automaticamente movimiento y saldo de AUTOSPORT SRL (+2.063 y -$400)', async () => {
+        const beforeAcc = await Account.findById(autosportArs._id).lean();
+
+        // Subir cuota 12 cobrada de 1.108.337 a 1.110.400 (+2.063)
+        const upRes = await call('PATCH', `/api/admin/installments/${inst12._id}`, {
+            amount: 1110400,
+            status: 'pagada'
+        }, ownerToken);
+        assert.equal(upRes.status, 200, JSON.stringify(upRes.json));
+        assert.equal(upRes.json.amount, 1110400);
+        assert.equal(upRes.json.paidAmount, 1110400);
+        assert.equal(upRes.json.cashSync.adjusted, true);
+        assert.equal(upRes.json.cashSync.delta, 2063);
+        const afterUpAcc = await Account.findById(autosportArs._id).lean();
+        assert.equal(Math.round(afterUpAcc.balance * 100) / 100, Math.round((beforeAcc.balance + 2063) * 100) / 100);
+
+        // Corregir $400 cargados de mas (1.110.400 -> 1.110.000, delta -400)
+        const downRes = await call('PATCH', `/api/admin/installments/${inst12._id}`, {
+            amount: 1110000,
+            status: 'pagada'
+        }, ownerToken);
+        assert.equal(downRes.status, 200, JSON.stringify(downRes.json));
+        assert.equal(downRes.json.amount, 1110000);
+        assert.equal(downRes.json.paidAmount, 1110000);
+        assert.equal(downRes.json.status, 'pagada');
+        assert.equal(downRes.json.cashSync.adjusted, true);
+        assert.equal(downRes.json.cashSync.delta, -400);
+        assert.equal(downRes.json.cashSync.accountsAffected[0].accountName, 'AUTOSPORT SRL');
+
+        const afterDownAcc = await Account.findById(autosportArs._id).lean();
+        assert.equal(Math.round(afterDownAcc.balance * 100) / 100, Math.round((afterUpAcc.balance - 400) * 100) / 100);
+
+        const txAfter = await Transaction.findById(createdTxId).lean();
+        assert.equal(txAfter.amount, 1110000);
+        assert.equal(txAfter.installmentPaidAmountApplied, 1110000);
+    });
+
+    await test('editar cuota PENDIENTE actualiza el importe sin tocar Caja y la auditoria permanente queda limpia', async () => {
+        const beforeAcc = await Account.findById(autosportArs._id).lean();
+
+        const res = await call('PATCH', `/api/admin/installments/${inst14._id}`, {
+            amount: 1110000,
+            status: 'pendiente'
+        }, ownerToken);
+        assert.equal(res.status, 200, JSON.stringify(res.json));
+        assert.equal(res.json.amount, 1110000);
+        assert.equal(res.json.paidAmount, 0);
+        assert.equal(res.json.cashSync.adjusted, false);
+
+        const afterAcc = await Account.findById(autosportArs._id).lean();
+        assert.equal(Math.round(afterAcc.balance * 100) / 100, Math.round(beforeAcc.balance * 100) / 100);
+
+        const auditRes = await call('POST', '/api/admin/permanent-audit/run', {}, ownerToken);
+        assert.equal(auditRes.status, 200, JSON.stringify(auditRes.json));
+        const openStale = (auditRes.json.incidents || []).filter(
+            i => i.status === 'abierta' && i.ruleKey === 'stale_receivable_balance' && String(i.entityId) === String(inst12._id)
+        );
+        assert.equal(openStale.length, 0, JSON.stringify(openStale));
+    });
+
+    console.log(`PASS: ${passed} installment payment, client/vehicle/plan-progress, Caja sync & pending receipt scenarios.`);
 } finally {
     await env.stop();
 }

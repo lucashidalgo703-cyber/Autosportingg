@@ -23,6 +23,7 @@ import {
     FileText,
     Calendar,
     HandCoins,
+    Pencil,
     RefreshCw
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -70,6 +71,7 @@ export default function CuotasPage() {
     const [updatingStatusId, setUpdatingStatusId] = useState(null);
     const [directPayItem, setDirectPayItem] = useState(null);
     const [payingInstallment, setPayingInstallment] = useState(false);
+    const [editModalItem, setEditModalItem] = useState(null);
     const [monthlyPlanOpen, setMonthlyPlanOpen] = useState(false);
     const [updatingPlanItem, setUpdatingPlanItem] = useState(null);
     const [isCreateInstallmentOpen, setIsCreateInstallmentOpen] = useState(false);
@@ -738,6 +740,15 @@ export default function CuotasPage() {
                                                         </button>
                                                     )}
 
+                                                    {/* Editar importe y datos de cuota */}
+                                                    <button
+                                                        onClick={() => setEditModalItem(item)}
+                                                        className="p-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white transition-colors"
+                                                        title="Editar importe y datos de la cuota (ajusta Caja si ya fue cobrada)"
+                                                    >
+                                                        <Pencil size={14} />
+                                                    </button>
+
                                                     {/* Ver historial */}
                                                     <button
                                                         onClick={() => setHistoryModalId(item._id)}
@@ -842,6 +853,43 @@ export default function CuotasPage() {
                     }}
                 />
             )}
+
+            {/* Modal de Edición de Cuota (con ajuste automático de Caja) */}
+            <InstallmentModal
+                isOpen={Boolean(editModalItem)}
+                onClose={() => setEditModalItem(null)}
+                installment={editModalItem}
+                mode="edit"
+                onSave={async (updatedData) => {
+                    if (!editModalItem?._id) return;
+                    try {
+                        const token = localStorage.getItem('token');
+                        const res = await fetch(`/api/admin/installments/${editModalItem._id}`, {
+                            method: 'PATCH',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token}`
+                            },
+                            body: JSON.stringify(updatedData)
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (!res.ok) throw new Error(data.message || 'Error al actualizar cuota');
+
+                        if (data.cashSync?.adjusted) {
+                            const curr = data.cashSync.currency === 'USD' ? 'USD' : '$';
+                            const sign = data.cashSync.delta > 0 ? '+' : '-';
+                            const accNames = (data.cashSync.accountsAffected || []).map(a => a.accountName).filter(Boolean).join(', ');
+                            toast.success(`Cuota actualizada y Caja ajustada${accNames ? ` en ${accNames}` : ''} (${sign}${curr} ${Math.abs(data.cashSync.delta).toLocaleString('es-AR')})`);
+                        } else {
+                            toast.success('Cuota actualizada correctamente');
+                        }
+                        setEditModalItem(null);
+                        await Promise.all([fetchMonthlyData(), fetchAccounts()]);
+                    } catch (err) {
+                        toast.error(err.message || 'No se pudo actualizar la cuota');
+                    }
+                }}
+            />
 
             {monthlyPlanOpen && <MonthlyPlanModal onClose={() => setMonthlyPlanOpen(false)} onSave={saveMonthlyPlan} />}
             {/* Modal de Creación de Nueva Cuota */}

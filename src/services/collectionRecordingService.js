@@ -232,3 +232,221 @@ export async function payInstallmentAtomic(user, installmentId, input, options =
         description: defaultConcept
     }, { ...options, requireAccount: Boolean(resolvedAccountId), strictDestination: Boolean(linkedSale) });
 }
+
+export async function updateInstallmentWithCashSync(user, installmentId, updates = {}) {
+    if (!validId(installmentId)) fail('Installment ID inválido', 400);
+    const actorName = actor(user);
+    const session = await mongoose.startSession();
+    let result;
+
+    try {
+        await session.withTransaction(async () => {
+            const installment = await Installment.findById(installmentId).session(session);
+            if (!installment) fail('Installment not found', 404);
+
+            const prevAmount = roundMoney(Number(installment.amount || 0));
+            const prevPaid = roundMoney(Number(installment.paidAmount || 0));
+            const prevStatus = installment.status;
+            const hasNewAmount = updates.amount !== undefined && updates.amount !== null && updates.amount !== '';
+            const nextAmount = hasNewAmount ? roundMoney(Number(updates.amount)) : prevAmount;
+            if (hasNewAmount && (!Number.isFinite(nextAmount) || nextAmount < 0)) {
+                fail('El importe de la cuota debe ser un número válido mayor o igual a 0.', 400);
+            }
+
+            const amountChanged = hasNewAmount && Math.abs(nextAmount - prevAmount) > 0.001;
+            const isResettingToPending = updates.status === 'pendiente' && prevStatus !== 'pendiente';
+            const isAnnulling = updates.status === 'anulada' && prevStatus !== 'anulada';
+
+            let hasChanges = false;
+            let actionStr = 'CUOTA_EDITADA';
+            let auditDetails = 'Actualización manual.';
+            const cashSync = {
+                adjusted: false,
+                delta: 0,
+                currency: installment.currency,
+                accountsAffected: [],
+                transactionsUpdated: []
+            };
+
+            const allowedUpdates = [
+                'dueDate', 'currency', 'status', 'notes', 'customerName', 'customerPhone',
+                'concept', 'paymentMethod', 'paidAmount', 'paymentDate', 'monthlyPlanCollected', 'installmentNumber'
+            ];
+
+            for (const field of allowedUpdates) {
+                if (updates[field] !== undefined && String(updates[field]) !== String(installment[field])) {
+                    installment[field] = updates[field];
+                    hasChanges = true;
+
+                    if (field === 'status') {
+                        if (updates[field] === 'pagada_manual' || updates[field] === 'pagada') {
+                            actionStr = 'CUOTA_MARCADA_PAGADA_MANUAL';
+                            installment.monthlyPlanCollected = true;
+                        }
+                        if (updates[field] === 'anulada') actionStr = 'CUOTA_ANULADA';
+                        if (updates[field] === 'pendiente') {
+                            actionStr = 'CUOTA_EDITADA';
+                            auditDetails = 'Cuota vuelta a estado pendiente.';
+                            installment.paymentDate = undefined;
+                            installment.paidAmount = 0;
+                            installment.monthlyPlanCollected = false;
+                        }
+                    }
+                }
+            }
+
+            if (amountChanged) {
+                installment.amount = nextAmount;
+                hasChanges = true;
+                actionStr = 'CUOTA_EDITADA';
+
+                const activeIncomes = await Transaction.find({
+                    installmentId: installment._id,
+                    type: 'Ingreso',
+                    status: { $ne: 'anulado' }
+                }).sort({ createdAt: -1 }).session(session);
+
+                const wasFullyPaid = (prevAmount > 0 && prevPaid >= prevAmount - 0.01)
+                    || prevStatus === 'pagada'
+                    || prevStatus === 'pagada_manual';
+
+                if (!isResettingToPending && !isAnnulling && activeIncomes.length > 0 && (wasFullyPaid || nextAmount < prevPaid - 0.01)) {
+                    const activeTotal = roundMoney(activeIncomes.reduce((sum, tx) => sum + Number(tx.amount || 0), 0));
+                    const targetCollected = nextAmount;
+                    const delta = roundMoney(targetCollected - activeTotal);
+
+                    if (Math.abs(delta) > 0.001) {
+                        const accountDeltaMap = new Map();
+
+                        if (delta > 0) {
+                            const targetTx = activeIncomes[0];
+                            const oldTxAmount = roundMoney(Number(targetTx.amount || 0));
+                            const newTxAmount = roundMoney(oldTxAmount + delta);
+                            const oldApplied = Number(targetTx.installmentPaidAmountApplied) > 0
+                                ? roundMoney(Number(targetTx.installmentPaidAmountApplied))
+                                : oldTxAmount;
+                            targetTx.amount = newTxAmount;
+                            targetTx.installmentPaidAmountApplied = roundMoney(oldApplied + delta);
+                            targetTx.updatedBy = actorName;
+                            targetTx.transactionAuditLog.push({
+                                action: 'AJUSTE_CAJA_EDICION_CUOTA',
+                                field: 'amount',
+                                oldValue: oldTxAmount,
+                                newValue: newTxAmount,
+                                details: `Ajuste automático por edición de Cuota #${installment.installmentNumber || ''} (${installment.currency} ${prevAmount} -> ${nextAmount}).`,
+                                user: actorName,
+                                source: 'CRM_V2'
+                            });
+                            await targetTx.save({ session });
+                            cashSync.transactionsUpdated.push({
+                                transactionId: String(targetTx._id),
+                                oldAmount: oldTxAmount,
+                                newAmount: newTxAmount,
+                                delta
+                            });
+                            if (targetTx.accountId) {
+                                const accKey = String(targetTx.accountId);
+                                accountDeltaMap.set(accKey, roundMoney((accountDeltaMap.get(accKey) || 0) + delta));
+                            }
+                        } else {
+                            let remainingToReduce = Math.abs(delta);
+                            for (const tx of activeIncomes) {
+                                if (remainingToReduce <= 0.001) break;
+                                const oldTxAmount = roundMoney(Number(tx.amount || 0));
+                                const take = roundMoney(Math.min(remainingToReduce, oldTxAmount));
+                                if (take <= 0.001) continue;
+                                const newTxAmount = roundMoney(oldTxAmount - take);
+                                const oldApplied = Number(tx.installmentPaidAmountApplied) > 0
+                                    ? roundMoney(Number(tx.installmentPaidAmountApplied))
+                                    : oldTxAmount;
+                                tx.amount = newTxAmount;
+                                tx.installmentPaidAmountApplied = roundMoney(Math.max(0, oldApplied - take));
+                                tx.updatedBy = actorName;
+                                tx.transactionAuditLog.push({
+                                    action: 'AJUSTE_CAJA_EDICION_CUOTA',
+                                    field: 'amount',
+                                    oldValue: oldTxAmount,
+                                    newValue: newTxAmount,
+                                    details: `Ajuste automático por edición de Cuota #${installment.installmentNumber || ''} (${installment.currency} ${prevAmount} -> ${nextAmount}).`,
+                                    user: actorName,
+                                    source: 'CRM_V2'
+                                });
+                                await tx.save({ session });
+                                cashSync.transactionsUpdated.push({
+                                    transactionId: String(tx._id),
+                                    oldAmount: oldTxAmount,
+                                    newAmount: newTxAmount,
+                                    delta: -take
+                                });
+                                if (tx.accountId) {
+                                    const accKey = String(tx.accountId);
+                                    accountDeltaMap.set(accKey, roundMoney((accountDeltaMap.get(accKey) || 0) - take));
+                                }
+                                remainingToReduce = roundMoney(remainingToReduce - take);
+                            }
+                            if (remainingToReduce > 0.01) {
+                                fail('No se pudo descontar la totalidad de la diferencia sobre los cobros registrados en Caja.', 409);
+                            }
+                        }
+
+                        for (const [accId, accDelta] of accountDeltaMap.entries()) {
+                            if (Math.abs(accDelta) <= 0.001) continue;
+                            const updatedAcc = await Account.findOneAndUpdate(
+                                { _id: accId },
+                                { $inc: { balance: accDelta } },
+                                { new: true, session }
+                            ).lean();
+                            if (!updatedAcc) fail('Cuenta de Caja asociada al cobro no encontrada.', 409);
+                            cashSync.accountsAffected.push({
+                                accountId: accId,
+                                accountName: updatedAcc.name,
+                                currency: updatedAcc.currency,
+                                delta: accDelta,
+                                newBalance: roundMoney(Number(updatedAcc.balance || 0))
+                            });
+                        }
+
+                        cashSync.adjusted = true;
+                        cashSync.delta = delta;
+                    }
+
+                    installment.paidAmount = targetCollected;
+                    installment.status = 'pagada';
+                    const accNames = cashSync.accountsAffected.map(a => a.accountName).join(', ');
+                    const sign = cashSync.delta > 0 ? '+' : '';
+                    auditDetails = cashSync.adjusted
+                        ? `Importe corregido de ${installment.currency} ${prevAmount} a ${nextAmount}. Caja ajustada en ${sign}${installment.currency} ${cashSync.delta}${accNames ? ` (${accNames})` : ''}.`
+                        : `Importe actualizado de ${installment.currency} ${prevAmount} a ${nextAmount}.`;
+                } else if (!isResettingToPending && !isAnnulling && wasFullyPaid && activeIncomes.length === 0) {
+                    installment.paidAmount = nextAmount;
+                    auditDetails = `Importe corregido de ${installment.currency} ${prevAmount} a ${nextAmount} (cuota pagada manualmente sin movimiento de Caja).`;
+                } else {
+                    if (!isResettingToPending && !isAnnulling && prevPaid > 0 && nextAmount <= prevPaid + 0.01) {
+                        installment.status = 'pagada';
+                    }
+                    auditDetails = `Importe corregido de ${installment.currency} ${prevAmount} a ${nextAmount}.`;
+                }
+            }
+
+            if (hasChanges) {
+                installment.updatedBy = actorName;
+                installment.installmentAuditLog.push({
+                    action: actionStr,
+                    details: auditDetails,
+                    user: actorName
+                });
+                const updatedInst = await installment.save({ session });
+                result = { installment: updatedInst.toObject(), cashSync, hasChanges: true, actionStr, auditDetails };
+            } else {
+                result = { installment: installment.toObject(), cashSync, hasChanges: false, actionStr, auditDetails };
+            }
+        });
+    } finally {
+        await session.endSession();
+    }
+
+    if (result?.hasChanges) {
+        maybeTriggerPostOperationAudit({ entityType: 'installment', entityId: result.installment._id });
+    }
+    return result;
+}

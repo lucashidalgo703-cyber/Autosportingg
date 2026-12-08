@@ -436,6 +436,7 @@ export default function InstallmentModal({ isOpen, onClose, installment, onSave,
                                         type="number"
                                         required
                                         min="0"
+                                        step="any"
                                         className="w-full bg-black border border-neutral-800 rounded-xl px-4 py-3 pl-11 text-sm text-white focus:outline-none focus:border-neutral-600 transition-colors"
                                         value={formData.amount}
                                         onChange={(e) => setFormData({...formData, amount: e.target.value})}
@@ -457,6 +458,32 @@ export default function InstallmentModal({ isOpen, onClose, installment, onSave,
                             </div>
                         </div>
 
+                        {mode === 'edit' && installment && (Number(installment.paidAmount || 0) > 0 || installment.status === 'pagada') && (() => {
+                            const prevAmt = Number(installment.amount || 0);
+                            const nextAmt = Number(formData.amount);
+                            const hasLinkedTx = Array.isArray(installment.linkedTransactions)
+                                ? installment.linkedTransactions.length > 0
+                                : (installment.status === 'pagada' || Number(installment.paidAmount || 0) > 0);
+                            const diff = Number.isFinite(nextAmt) ? Math.round((nextAmt - prevAmt) * 100) / 100 : 0;
+                            if (!hasLinkedTx) return null;
+                            const curr = formData.currency === 'USD' ? 'USD' : '$';
+                            return (
+                                <div className="flex items-start gap-2 p-3 bg-blue-500/10 border border-blue-500/20 rounded-xl text-xs text-blue-200">
+                                    <Banknote size={15} className="shrink-0 mt-0.5 text-blue-400" />
+                                    <div className="space-y-0.5">
+                                        <span className="block font-semibold text-white">
+                                            Sincronización automática con Caja
+                                        </span>
+                                        <span className="block text-blue-200/90">
+                                            {Math.abs(diff) > 0.001
+                                                ? `Al guardar, se ajustará automáticamente el movimiento y el saldo de la cuenta de Caja en ${diff > 0 ? '+' : '-'}${curr} ${Math.abs(diff).toLocaleString('es-AR')}.`
+                                                : 'Esta cuota ya fue cobrada en Caja. Si modificás el importe, el movimiento y el saldo de la cuenta se actualizarán automáticamente por la diferencia.'}
+                                        </span>
+                                    </div>
+                                </div>
+                            );
+                        })()}
+
                         {selectedSaleData && Number(formData.amount) > Number(selectedSaleData.pendingBalance) && (
                             <div className="flex items-start gap-2 p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-xs text-amber-400 font-medium">
                                 <AlertTriangle size={15} className="shrink-0 mt-0.5" />
@@ -477,6 +504,8 @@ export default function InstallmentModal({ isOpen, onClose, installment, onSave,
                                         onChange={(e) => setFormData({...formData, status: e.target.value})}
                                     >
                                         <option value="pendiente">Pendiente</option>
+                                        <option value="parcial">Pago Parcial</option>
+                                        <option value="pagada">Pagada (en Caja)</option>
                                         <option value="pagada_manual">Pagada Manualmente</option>
                                         <option value="anulada">Anulada</option>
                                     </select>

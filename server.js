@@ -3,7 +3,7 @@ import { completeSaleAtomic, getSaleVehicleOptions, changeSaleVehicleAtomic } fr
 import { createReservationAtomic, updateReservationAtomic } from './src/services/reservationCreationService.js';
 import { enforceSellerAccess, sellerScope, sellerVehicleDto } from './src/services/sellerAccessService.js';
 import { operationalSales, operationalSale, updateOperationalSale } from './src/services/operationalSalesService.js';
-import { recordCrmCollection, payInstallmentAtomic } from './src/services/collectionRecordingService.js';
+import { recordCrmCollection, payInstallmentAtomic, updateInstallmentWithCashSync } from './src/services/collectionRecordingService.js';
 import CollectionRecordingOperation from './src/models/CollectionRecordingOperation.js';
 import BuyerPaymentProof from './src/models/BuyerPaymentProof.js';
 import { isGestoriaCollection, saleDepositSummary } from './src/utils/collectionDestination.js';
@@ -8943,67 +8943,38 @@ app.patch('/api/admin/installments/:id', authenticateToken, requirePermission(PE
     try {
         await connectDB();
         if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-            return res.status(400).json({ message: 'Installment ID inv├ílido' });
+            return res.status(400).json({ message: 'Installment ID inválido' });
         }
-        const user = req.user ? (req.user.email || req.user.role) : 'System';
-        const updates = req.body;
-
-        const installment = await Installment.findById(req.params.id);
-        if (!installment) return res.status(404).json({ message: 'Installment not found' });
-
-        let hasChanges = false;
-        const allowedUpdates = ['dueDate', 'amount', 'currency', 'status', 'notes', 'customerName', 'customerPhone', 'concept', 'paymentMethod', 'paidAmount', 'paymentDate', 'monthlyPlanCollected'];
-        let actionStr = 'CUOTA_EDITADA';
-
-        allowedUpdates.forEach(field => {
-            if (updates[field] !== undefined && updates[field] !== installment[field]) {
-                const oldValue = installment[field];
-                installment[field] = updates[field];
-                hasChanges = true;
-
-                if (field === 'status') {
-                    if (updates[field] === 'pagada_manual' || updates[field] === 'pagada') {
-                        actionStr = 'CUOTA_MARCADA_PAGADA_MANUAL';
-                        installment.monthlyPlanCollected = true;
-                    }
-                    if (updates[field] === 'anulada') actionStr = 'CUOTA_ANULADA';
-                    if (updates[field] === 'pendiente') {
-                        actionStr = 'CUOTA_MARCADA_PENDIENTE';
-                        installment.paymentDate = undefined;
-                        installment.paidAmount = 0;
-                        installment.monthlyPlanCollected = false;
-                    }
-                }
-            }
-        });
+        const { installment: updatedInst, cashSync, hasChanges, actionStr, auditDetails } = await updateInstallmentWithCashSync(
+            req.user,
+            req.params.id,
+            req.body || {}
+        );
 
         if (hasChanges) {
-            installment.updatedBy = user;
-            installment.installmentAuditLog.push({
-                action: actionStr,
-                details: `Actualizaci├│n manual.`,
-                user: user
-            });
-            const updatedInst = await installment.save();
-
-            await logAudit({
-                req,
-                action: actionStr,
-                module: 'cuotas',
-                entityType: 'Installment',
-                entityId: updatedInst._id,
-                entityLabel: `Cuota ${updatedInst.installmentNumber}`,
-                description: `Se actualiz├│ la cuota (estado: ${updatedInst.status}).`,
-                metadata: { status: updatedInst.status, amount: updatedInst.amount, currency: updatedInst.currency }
-            });
-
-            res.json(updatedInst);
-        } else {
-            res.json(installment);
+            try {
+                await logAudit({
+                    req,
+                    action: actionStr,
+                    module: 'cuotas',
+                    entityType: 'Installment',
+                    entityId: updatedInst._id,
+                    entityLabel: `Cuota ${updatedInst.installmentNumber}`,
+                    description: auditDetails || `Se actualizó la cuota (estado: ${updatedInst.status}).`,
+                    metadata: {
+                        status: updatedInst.status,
+                        amount: updatedInst.amount,
+                        currency: updatedInst.currency,
+                        cashSync
+                    }
+                });
+            } catch { /* installment and transaction keep their own audit */ }
         }
+
+        res.json({ ...updatedInst, cashSync });
     } catch (error) {
         console.error('Error updating installment:', error);
-        res.status(400).json({ message: error.message });
+        res.status(error.status || 400).json({ message: error.message });
     }
 });
 
