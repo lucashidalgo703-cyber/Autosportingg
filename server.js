@@ -45,6 +45,7 @@ import {
     resolveInstallmentClient,
     resolveInstallmentVehicle
 } from './src/utils/installmentPlanProgress.js';
+import { normalizeReceiptImageInput, persistReceiptImage } from './src/utils/receiptStorage.js';
 import CrmTask from './src/models/CrmTask.js';
 import AdminUser from './src/models/AdminUser.js';
 import AuditLog from './src/models/AuditLog.js';
@@ -7645,25 +7646,7 @@ app.get('/api/admin/transactions/:id', authenticateToken, requirePermission(PERM
     }
 });
 
-function normalizeReceiptImageInput(raw) {
-    if (raw === undefined) return undefined;
-    if (raw === null || raw === '') return null;
-    if (typeof raw !== 'object' || typeof raw.url !== 'string') {
-        throw Object.assign(new Error('La captura del comprobante no es válida.'), { status: 400 });
-    }
-    const url = raw.url.trim();
-    if (!url) return null;
-    const validScheme = /^https:\/\//i.test(url) || /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(url);
-    if (!validScheme || url.length > 4_500_000) {
-        throw Object.assign(new Error('Formato o tamaño de captura de comprobante inválido (usá PNG, JPG o WEBP).'), { status: 400 });
-    }
-    return {
-        url,
-        fileName: String(raw.fileName || 'comprobante.png').trim().slice(0, 180),
-        mimeType: String(raw.mimeType || 'image/png').trim().slice(0, 60),
-        uploadedAt: new Date()
-    };
-}
+// normalizeReceiptImageInput & persistReceiptImage imported from ./src/utils/receiptStorage.js
 
 // POST parse a single receipt/transfer screenshot to prefill a manual Ingreso/Egreso form
 app.post('/api/admin/transactions/parse-receipt', authenticateToken, requirePermission(PERMISSIONS.FINANZAS_WRITE), async (req, res) => {
@@ -7750,7 +7733,7 @@ app.post('/api/admin/transactions', authenticateToken, requirePermission(PERMISS
             if (!installment) return res.status(400).json({ message: 'La Cuota vinculada no existe' });
         }
 
-        const normalizedReceiptImage = normalizeReceiptImageInput(receiptImage);
+        const normalizedReceiptImage = await persistReceiptImage(receiptImage, { folder: 'autosporting/receipts' });
         // Resolve accountId safely
         let account = null;
         if (explicitAccountId && mongoose.isValidObjectId(explicitAccountId)) {
@@ -7789,6 +7772,7 @@ app.post('/api/admin/transactions', authenticateToken, requirePermission(PERMISS
             bankDescription: bankDescription ? String(bankDescription).trim() : undefined,
             userDetail: userDetail ? String(userDetail).trim() : undefined,
             receiptImage: normalizedReceiptImage || undefined,
+            receiptStatus: normalizedReceiptImage?.url ? 'cargado' : 'no_aplica',
             amount: Number(amount),
             currency,
             paymentMethod,
@@ -7972,7 +7956,7 @@ app.patch('/api/admin/transactions/:id', authenticateToken, requirePermission(PE
         }
 
         if (receiptImage !== undefined) {
-            const normalizedReceiptImage = receiptImage === null ? null : normalizeReceiptImageInput(receiptImage);
+            const normalizedReceiptImage = receiptImage === null ? null : await persistReceiptImage(receiptImage, { folder: 'autosporting/receipts' });
             const prevReceiptKey = `${tx.receiptImage?.url || ''}|${tx.receiptImage?.fileName || ''}`;
             const nextReceiptKey = `${normalizedReceiptImage?.url || ''}|${normalizedReceiptImage?.fileName || ''}`;
             if (prevReceiptKey !== nextReceiptKey) {

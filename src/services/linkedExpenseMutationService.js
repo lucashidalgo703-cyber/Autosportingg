@@ -11,6 +11,7 @@ import ExpenseQuotaAssignment from '../models/ExpenseQuotaAssignment.js';
 import { ExpenseError, assertExpensePermission } from './expenseCreationService.js';
 import { applyLinkedExpenseTreasury, reverseLinkedExpenseTreasury } from './linkedExpenseTreasuryService.js';
 import { logAudit } from '../utils/auditLogger.js';
+import { normalizeReceiptImageInput, persistReceiptImage } from '../utils/receiptStorage.js';
 
 export const isManagedLinkedExpense = tx => tx?.module === 'crm_v2' && /^(crm|gpt)-expense:/.test(tx.idempotencyKey || '');
 const idOf = value => String(value?._id || value || '');
@@ -21,7 +22,7 @@ const accountWasDebited = tx => Boolean(tx.accountId) && tx.status === 'activo'
     && (tx.accountDebitApplied === undefined ? true : tx.accountDebitApplied);
 const permissionPayload = tx => ({ vehicleId: linkedVehicleId(tx), category: tx.category,
     kind: /taller|mec[aá]nic|chapist|repuestos/i.test(tx.category || '') ? 'workshop' : linkedVehicleId(tx) ? 'vehicle' : 'operational' });
-const fields = ['category', 'concept', 'userDetail', 'paymentMethod', 'date', 'notes', 'status', 'saleId', 'reservationId', 'clientId',
+const fields = ['category', 'concept', 'userDetail', 'receiptImage', 'paymentMethod', 'date', 'notes', 'status', 'saleId', 'reservationId', 'clientId',
     'vehicleId', 'installmentId', 'payeeCompany', 'payeeVehicle', 'beneficiary', 'dueDate', 'targetUser', 'amount', 'type', 'currency', 'accountId', 'accountUnassigned'];
 function parseDate(value, label, optional = false) {
     if (optional && (value === null || value === '')) return undefined;
@@ -41,6 +42,12 @@ function normalizePatch(patch) {
         if (key === 'accountUnassigned') {
             if (typeof value !== 'boolean') fail('La asignación de cuenta no es válida.');
             normalized.accountUnassigned = value;
+        } else if (key === 'receiptImage') {
+            try {
+                normalized.receiptImage = value === null ? null : normalizeReceiptImageInput(value);
+            } catch (err) {
+                fail(err?.message || 'La captura del comprobante no es válida.');
+            }
         } else if (key === 'amount') {
             if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 1e12 || Math.abs(value * 100 - Math.round(value * 100)) > 0.0001) fail('El importe debe ser positivo y tener como máximo dos decimales.');
             normalized.amount = Math.round(value * 100) / 100;
@@ -75,6 +82,15 @@ async function changeInTransaction(id, patch, user, req, session) {
     const oldVehicleId = linkedVehicleId(original);
     for (const [field, value] of Object.entries(patch)) {
         if (field === 'accountUnassigned') continue;
+        if (field === 'receiptImage') {
+            const prevKey = `${tx.receiptImage?.url || ''}|${tx.receiptImage?.fileName || ''}`;
+            const nextKey = `${value?.url || ''}|${value?.fileName || ''}`;
+            if (prevKey !== nextKey) {
+                tx.receiptImage = value || undefined;
+                tx.receiptStatus = value?.url ? 'cargado' : (tx.receiptStatus === 'cargado' ? 'pendiente' : tx.receiptStatus);
+            }
+            continue;
+        }
         const previous = tx[field];
         const equal = value instanceof Date ? previous?.getTime?.() === value.getTime() : field.endsWith('Id') ? idOf(previous) === idOf(value) : previous === value;
         if (!equal) tx.set(field, value);
@@ -176,6 +192,9 @@ async function changeInTransaction(id, patch, user, req, session) {
 export async function mutateLinkedExpense({ id, patch = {}, annul = false, user, req }) {
     if (!validId(id)) fail('El identificador del movimiento no es válido.');
     const normalized = normalizePatch(annul ? { status: 'anulado' } : patch);
+    if (normalized.receiptImage && normalized.receiptImage.url) {
+        normalized.receiptImage = await persistReceiptImage(normalized.receiptImage, { folder: 'autosporting/expense-receipts' });
+    }
     const session = await mongoose.startSession();
     let result;
     try {

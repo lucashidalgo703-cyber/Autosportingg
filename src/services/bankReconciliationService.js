@@ -8,6 +8,10 @@ import {
     normalizeCurrency,
     parseFlexibleAmount
 } from './bankScreenshotExtractor.js';
+import {
+    buildReceiptInputFromBase64,
+    persistReceiptImage
+} from '../utils/receiptStorage.js';
 
 const POPULATE_TX_FIELDS = 'date concept description bankDescription userDetail beneficiary amount currency type category module source status accountId paymentMethod';
 
@@ -143,6 +147,31 @@ export async function uploadScreenshotReconciliation({ accountId, reconciliation
         defaultCurrency: account.currency
     });
 
+    const storedSourceImages = [];
+    const storedByFileName = new Map();
+    for (let i = 0; i < images.length; i++) {
+        const img = images[i] || {};
+        const fileName = String(img.fileName || `captura-${i + 1}.png`).trim().slice(0, 180);
+        const receiptInput = buildReceiptInputFromBase64({
+            base64: img.base64,
+            mimeType: img.mimeType || 'image/png',
+            fileName
+        });
+        if (!receiptInput) continue;
+        try {
+            const persisted = await persistReceiptImage(receiptInput, { folder: 'autosporting/bank-receipts' });
+            if (persisted?.url) {
+                storedSourceImages.push(persisted);
+                if (!storedByFileName.has(fileName)) storedByFileName.set(fileName, persisted);
+                const lowerKey = fileName.toLowerCase();
+                if (!storedByFileName.has(lowerKey)) storedByFileName.set(lowerKey, persisted);
+            }
+        } catch (err) {
+            console.warn('[bankReconciliation] Could not persist screenshot receipt:', fileName, err?.message || err);
+        }
+    }
+    const singleFallbackReceipt = storedSourceImages.length === 1 ? storedSourceImages[0] : null;
+
     const activeAccounts = await Account.find({ isActive: { $ne: false } }).lean();
     const candidateAccountIds = activeAccounts.map(a => a._id);
     const candidateTransactions = await loadCandidateTransactions(candidateAccountIds);
@@ -188,9 +217,21 @@ export async function uploadScreenshotReconciliation({ accountId, reconciliation
             usedMatchIds.add(String(bestMatch._id));
         }
 
+        const movSourceFile = String(mov.sourceFile || '').trim();
+        const lineReceipt = storedByFileName.get(movSourceFile)
+            || storedByFileName.get(movSourceFile.toLowerCase())
+            || singleFallbackReceipt
+            || undefined;
+
         return {
             rowIndex: startIndex + idx,
-            sourceFile: mov.sourceFile || '',
+            sourceFile: movSourceFile,
+            receiptImage: lineReceipt ? {
+                url: lineReceipt.url,
+                fileName: lineReceipt.fileName,
+                mimeType: lineReceipt.mimeType,
+                uploadedAt: lineReceipt.uploadedAt || new Date()
+            } : undefined,
             rawLine: mov.bankDescription ? mov.bankDescription.slice(0, 300) : '',
             csvDate,
             csvDescription: mov.bankDescription || '',
@@ -210,6 +251,7 @@ export async function uploadScreenshotReconciliation({ accountId, reconciliation
     if (existingReconciliation) {
         existingReconciliation.sourceType = 'screenshot';
         existingReconciliation.sourceFiles = [...(existingReconciliation.sourceFiles || []), ...uploadedFileNames];
+        existingReconciliation.sourceImages = [...(existingReconciliation.sourceImages || []), ...storedSourceImages];
         existingReconciliation.sourceFileName = existingReconciliation.sourceFiles.join(', ');
         existingReconciliation.extractionWarnings = [...(existingReconciliation.extractionWarnings || []), ...warnings];
         existingReconciliation.lines.push(...newLines);
@@ -224,6 +266,7 @@ export async function uploadScreenshotReconciliation({ accountId, reconciliation
             status: 'pendiente',
             sourceFileName: uploadedFileNames.join(', '),
             sourceFiles: uploadedFileNames,
+            sourceImages: storedSourceImages,
             extractionWarnings: warnings,
             createdBy: user,
             lines: newLines
@@ -451,6 +494,28 @@ export async function confirmReconciliationDecisions({ reconciliationId, decisio
             line.userDetail = effectiveUserDetail;
             if (targetAccount) line.targetAccountId = targetAccount._id;
 
+            const resolvedLineReceipt = (() => {
+                if (line?.receiptImage?.url) {
+                    return {
+                        url: line.receiptImage.url,
+                        fileName: line.receiptImage.fileName || line.sourceFile || 'comprobante.png',
+                        mimeType: line.receiptImage.mimeType || 'image/png',
+                        uploadedAt: line.receiptImage.uploadedAt || new Date()
+                    };
+                }
+                const sourceImages = Array.isArray(reconciliation.sourceImages) ? reconciliation.sourceImages : [];
+                const sf = String(line?.sourceFile || '').trim();
+                const byFile = sf ? sourceImages.find(img => img?.url && String(img.fileName || '').trim().toLowerCase() === sf.toLowerCase()) : null;
+                const picked = byFile || (sourceImages.length === 1 && sourceImages[0]?.url ? sourceImages[0] : null);
+                if (!picked) return undefined;
+                return {
+                    url: picked.url,
+                    fileName: picked.fileName || sf || 'comprobante.png',
+                    mimeType: picked.mimeType || 'image/png',
+                    uploadedAt: picked.uploadedAt || new Date()
+                };
+            })();
+
             if (action === 'ignore') {
                 line.matchStatus = 'ignored';
             } else if (action === 'match') {
@@ -464,6 +529,8 @@ export async function confirmReconciliationDecisions({ reconciliationId, decisio
                     userDetail: tx.userDetail,
                     bankDescription: tx.bankDescription,
                     beneficiary: tx.beneficiary,
+                    receiptImage: tx.receiptImage ? { ...(tx.receiptImage.toObject ? tx.receiptImage.toObject() : tx.receiptImage) } : undefined,
+                    receiptStatus: tx.receiptStatus,
                     updatedBy: tx.updatedBy,
                     auditLen: Array.isArray(tx.transactionAuditLog) ? tx.transactionAuditLog.length : 0
                 };
@@ -485,17 +552,24 @@ export async function confirmReconciliationDecisions({ reconciliationId, decisio
                     tx.beneficiary = effectiveCounterparty;
                     txChanged = true;
                 }
+                if (resolvedLineReceipt?.url && !tx.receiptImage?.url) {
+                    tx.receiptImage = resolvedLineReceipt;
+                    tx.receiptStatus = 'cargado';
+                    txChanged = true;
+                }
 
                 if (txChanged) {
                     tx.updatedBy = user;
                     tx.transactionAuditLog = tx.transactionAuditLog || [];
                     tx.transactionAuditLog.push({
                         action: 'DETALLE_CONCILIACION',
-                        field: 'userDetail',
+                        field: resolvedLineReceipt?.url && !snapshot.receiptImage?.url ? 'receiptImage' : 'userDetail',
                         oldValue: snapshot.userDetail || '',
                         newValue: tx.userDetail || '',
                         user,
-                        details: 'Detalle agregado desde conciliación bancaria sin duplicar importe.',
+                        details: resolvedLineReceipt?.url && !snapshot.receiptImage?.url
+                            ? 'Detalle y captura de comprobante adjuntados desde conciliación bancaria sin duplicar importe.'
+                            : 'Detalle agregado desde conciliación bancaria sin duplicar importe.',
                         source: 'CRM_V2'
                     });
                     await tx.save();
@@ -531,6 +605,8 @@ export async function confirmReconciliationDecisions({ reconciliationId, decisio
                     bankDescription: effectiveBankDescription || undefined,
                     userDetail: effectiveUserDetail || undefined,
                     beneficiary: effectiveCounterparty || undefined,
+                    receiptImage: resolvedLineReceipt || undefined,
+                    receiptStatus: resolvedLineReceipt?.url ? 'cargado' : 'no_aplica',
                     category,
                     paymentMethod: inferTransferPaymentMethod(targetAccount.name),
                     date: effectiveDate,
@@ -583,6 +659,8 @@ export async function confirmReconciliationDecisions({ reconciliationId, decisio
                         userDetail: snap.userDetail,
                         bankDescription: snap.bankDescription,
                         beneficiary: snap.beneficiary,
+                        receiptImage: snap.receiptImage,
+                        receiptStatus: snap.receiptStatus,
                         updatedBy: snap.updatedBy
                     }
                 }

@@ -8,6 +8,12 @@ const bankReconciliationSchema = new mongoose.Schema({
     status: { type: String, enum: ['pendiente', 'confirmado', 'anulado'], default: 'pendiente' },
     sourceFileName: { type: String },
     sourceFiles: [{ type: String }],
+    sourceImages: [{
+        fileName: { type: String },
+        url: { type: String },
+        mimeType: { type: String },
+        uploadedAt: { type: Date, default: Date.now }
+    }],
     extractionWarnings: [{ type: String }],
     createdBy: { type: String },
     confirmedBy: { type: String },
@@ -15,6 +21,12 @@ const bankReconciliationSchema = new mongoose.Schema({
     lines: [{
         rowIndex: { type: Number },
         sourceFile: { type: String },
+        receiptImage: {
+            url: { type: String },
+            fileName: { type: String },
+            mimeType: { type: String },
+            uploadedAt: { type: Date }
+        },
         rawLine: { type: String },
         csvDate: { type: Date },
         csvDescription: { type: String },
