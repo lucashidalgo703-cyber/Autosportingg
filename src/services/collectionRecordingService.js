@@ -171,13 +171,47 @@ export async function payInstallmentAtomic(user, installmentId, input, options =
     if (!validId(installmentId)) fail('Cuota no válida.');
     const installment = await Installment.findById(installmentId).lean();
     if (!installment) fail('Cuota no encontrada.', 404);
-    const linkedSale = installment.saleId ? await Sale.findById(installment.saleId).select('clientId vehicleId status').lean() : null;
+    const linkedSale = installment.saleId ? await Sale.findById(installment.saleId).select('clientId vehicleId status financingDetails installmentsCount').lean() : null;
     if (linkedSale && linkedSale.status === 'cancelada') fail('La venta asociada a esta cuota está cancelada.', 409);
     const resolvedClientId = linkedSale?.clientId || installment.clientId || undefined;
     const resolvedVehicleId = linkedSale?.vehicleId || installment.vehicleId || undefined;
     const resolvedAccountId = input.accountId && validId(String(input.accountId)) ? String(input.accountId) : undefined;
-    const customerLabel = installment.customerName ? ` · ${installment.customerName}` : '';
+
+    const [clientDoc, vehicleDoc, siblingInstallments] = await Promise.all([
+        resolvedClientId ? Client.findById(resolvedClientId).select('fullName firstName lastName phone').lean() : Promise.resolve(null),
+        resolvedVehicleId ? Car.findById(resolvedVehicleId).select('brand name year plateOrVin').lean() : Promise.resolve(null),
+        linkedSale?._id
+            ? Installment.find({ saleId: linkedSale._id, status: { $ne: 'anulada' } }).select('installmentNumber monthlyPlanSize').lean()
+            : (installment.monthlyPlanId
+                ? Installment.find({ monthlyPlanId: installment.monthlyPlanId, status: { $ne: 'anulada' } }).select('installmentNumber monthlyPlanSize').lean()
+                : Promise.resolve([installment]))
+    ]);
+
+    const instNumber = Number(installment.installmentNumber || 1);
+    const maxSiblingNum = siblingInstallments.reduce((acc, item) => Math.max(acc, Number(item.installmentNumber || 0)), instNumber);
+    const totalInstallments = Math.max(
+        siblingInstallments.length,
+        maxSiblingNum,
+        Number(installment.monthlyPlanSize || 0),
+        Number(linkedSale?.financingDetails?.installmentsCount || 0),
+        Number(linkedSale?.installmentsCount || 0),
+        1
+    );
+    const clientName = clientDoc?.fullName
+        || [clientDoc?.firstName, clientDoc?.lastName].filter(Boolean).join(' ').trim()
+        || installment.customerName
+        || '';
+    const vehicleTitle = [vehicleDoc?.brand, vehicleDoc?.name, vehicleDoc?.year].filter(Boolean).join(' ').trim();
+    const vehiclePlate = vehicleDoc?.plateOrVin ? String(vehicleDoc.plateOrVin).trim() : '';
+    const vehicleLabel = [vehicleTitle, vehiclePlate ? `(${vehiclePlate})` : ''].filter(Boolean).join(' ').trim();
+
+    const quotaTag = `Cuota #${instNumber} de ${totalInstallments}`;
+    const parts = [quotaTag, clientName, vehicleLabel].filter(Boolean);
+    const defaultConcept = `Cobro ${parts.join(' · ')}`;
+    const customNote = input.notes && input.notes.trim() && input.notes.trim() !== 'Cobro de cuota' ? input.notes.trim() : '';
+    const defaultDetail = customNote ? `${parts.join(' · ')} — ${customNote}` : parts.join(' · ');
     const hasReceipt = Boolean(input.receiptImage && input.receiptImage.url);
+
     return recordCrmCollection(user, {
         ...input,
         accountId: resolvedAccountId,
@@ -189,11 +223,12 @@ export async function payInstallmentAtomic(user, installmentId, input, options =
         vehicleId: resolvedVehicleId,
         paymentDestination: 'installment',
         source: 'cuota',
-        concept: `Cobro de Cuota ${installment.installmentNumber || ''}${customerLabel}`.trim(),
+        concept: defaultConcept,
         category: 'Cobranzas',
-        userDetail: input.userDetail || (input.notes && input.notes !== "Cobro de cuota" ? input.notes : `Cuota ${installment.installmentNumber || ""}${customerLabel}`.trim()),
-        beneficiary: input.beneficiary || installment.customerName || undefined,
+        userDetail: input.userDetail || defaultDetail,
+        beneficiary: input.beneficiary || clientName || undefined,
+        payeeVehicle: input.payeeVehicle || vehicleLabel || undefined,
         receiptStatus: hasReceipt ? 'cargado' : (input.receiptStatus || 'pendiente'),
-        description: `Cobro cuota ${installment.installmentNumber || ""} - ${installment.concept || ""}`
+        description: defaultConcept
     }, { ...options, requireAccount: Boolean(resolvedAccountId), strictDestination: Boolean(linkedSale) });
 }

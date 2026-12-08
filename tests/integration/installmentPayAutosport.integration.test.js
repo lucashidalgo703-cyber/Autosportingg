@@ -31,21 +31,40 @@ try {
         balance: 3964830.34,
         isActive: true
     });
-    const client = await Client.create({ fullName: 'Juan Oyarso', locality: 'Comodoro Rivadavia' });
+    const client = await Client.create({
+        fullName: 'marcela fabiana barria oyarso',
+        phone: '2974577226',
+        dniCuit: '30111222',
+        locality: 'Comodoro Rivadavia'
+    });
     const car = await Car.create({
-        brand: 'Ford', name: 'Focus', year: 2018, km: 95000, fuel: 'Nafta', condition: 'Usado',
+        brand: 'FORD', name: 'ECOSPORT', year: 2018, km: 95000, fuel: 'Nafta', condition: 'Usado',
         plateOrVin: 'PMP702', price: 15000000, currency: 'ARS', agencyOwned: true, status: 'Vendido', sold: true
     });
     const sale = await Sale.create({
         vehicleId: car._id, clientId: client._id, status: 'entregada',
-        salePrice: 15000000, saleCurrency: 'ARS', paymentMethod: 'financiado'
+        salePrice: 15000000, saleCurrency: 'ARS', paymentMethod: 'financiado',
+        installmentsCount: 18
     });
 
-    // Cuota 12 con saleId pero SIN clientId ni vehicleId en la cuota (caso real que antes fallaba con 409)
+    // Cuotas 1 a 11 ya pagadas
+    for (let n = 1; n <= 11; n++) {
+        await Installment.create({
+            saleId: sale._id,
+            installmentNumber: n,
+            concept: `Cuota ${n}`,
+            amount: 1108337,
+            paidAmount: 1108337,
+            currency: 'ARS',
+            status: 'pagada',
+            dueDate: new Date(Date.UTC(2026, n - 1, 9, 15, 0, 0))
+        });
+    }
+
+    // Cuota 12 pendiente en Dic 2026 (sin clientId ni vehicleId directos en la cuota)
     const inst12 = await Installment.create({
         saleId: sale._id,
         installmentNumber: 12,
-        customerName: 'Juan Oyarso',
         concept: 'Cuota 12',
         amount: 1108337,
         paidAmount: 0,
@@ -54,9 +73,55 @@ try {
         dueDate: new Date('2026-12-09T15:00:00Z')
     });
 
+    // Cuotas 13 a 18 pendientes en 2027
+    let inst13;
+    for (let n = 13; n <= 18; n++) {
+        const doc = await Installment.create({
+            saleId: sale._id,
+            installmentNumber: n,
+            concept: `Cuota ${n}`,
+            amount: 1108337,
+            paidAmount: 0,
+            currency: 'ARS',
+            status: 'pendiente',
+            dueDate: new Date(Date.UTC(2027, n - 13, 9, 15, 0, 0))
+        });
+        if (n === 13) inst13 = doc;
+    }
+
     let createdTxId;
 
-    await test('registrar cobro de cuota 12 acredita +$1.108.337 en AUTOSPORT SRL con comprobante pendiente de subir', async () => {
+    await test('vista mensual devuelve detalle de cliente, vehiculo, numero real de cuota (12 de 18) y en que cuota va', async () => {
+        const res = await call('GET', '/api/admin/installments/monthly?month=12&year=2026', undefined, ownerToken);
+        assert.equal(res.status, 200, JSON.stringify(res.json));
+        const row = res.json.items.find(i => String(i._id) === String(inst12._id));
+        assert.ok(row, 'inst12 should appear in Dec 2026');
+        assert.equal(row.client.fullName, 'marcela fabiana barria oyarso');
+        assert.match(row.client.phone, /2974577226/);
+        assert.equal(row.client.dni, '30111222');
+        assert.equal(String(row.client._id), String(client._id));
+        assert.equal(row.vehicle.brand, 'FORD');
+        assert.equal(row.vehicle.name, 'ECOSPORT');
+        assert.equal(row.vehicle.plateOrVin, 'PMP702');
+        assert.equal(row.totalInstallments, 18);
+        assert.equal(row.planProgress.installmentNumber, 12);
+        assert.equal(row.planProgress.totalInstallments, 18);
+        assert.equal(row.planProgress.paidCount, 11);
+        assert.equal(row.planProgress.pendingCount, 7);
+        assert.equal(row.planProgress.currentInstallmentNumber, 12);
+    });
+
+    await test('historial de cuota tambien devuelve cliente, vehiculo y avance del plan', async () => {
+        const res = await call('GET', `/api/admin/installments/${inst12._id}/history`, undefined, ownerToken);
+        assert.equal(res.status, 200, JSON.stringify(res.json));
+        assert.equal(res.json.client.fullName, 'marcela fabiana barria oyarso');
+        assert.equal(res.json.vehicle.plateOrVin, 'PMP702');
+        assert.equal(res.json.planProgress.totalInstallments, 18);
+        assert.equal(res.json.planProgress.paidCount, 11);
+        assert.equal(res.json.planProgress.currentInstallmentNumber, 12);
+    });
+
+    await test('registrar cobro de cuota 12 acredita +$1.108.337 en AUTOSPORT SRL con comprobante pendiente y detalle completo', async () => {
         const res = await call('POST', `/api/admin/installments/${inst12._id}/pay`, {
             amount: 1108337,
             accountId: String(autosportArs._id),
@@ -71,13 +136,24 @@ try {
         assert.equal(res.json.installment.paidAmount, 1108337);
         assert.equal(res.json.transaction.receiptStatus, 'pendiente');
         assert.equal(String(res.json.transaction.accountId), String(autosportArs._id));
+        assert.match(res.json.transaction.concept, /Cuota #12 de 18/);
+        assert.match(res.json.transaction.concept, /marcela fabiana barria oyarso/i);
+        assert.match(res.json.transaction.concept, /FORD ECOSPORT/i);
+        assert.match(res.json.transaction.concept, /PMP702/);
+        assert.equal(res.json.transaction.beneficiary, 'marcela fabiana barria oyarso');
         createdTxId = res.json.transaction._id;
 
         const updatedAcc = await Account.findById(autosportArs._id).lean();
         assert.equal(Math.round(updatedAcc.balance * 100) / 100, 5073167.34);
+
+        const afterMonthly = await call('GET', '/api/admin/installments/monthly?month=12&year=2026', undefined, ownerToken);
+        const updatedRow = afterMonthly.json.items.find(i => String(i._id) === String(inst12._id));
+        assert.equal(updatedRow.planProgress.paidCount, 12);
+        assert.equal(updatedRow.planProgress.pendingCount, 6);
+        assert.equal(updatedRow.planProgress.currentInstallmentNumber, 13);
     });
 
-    await test('al subir el comprobante después en Movimientos pasa receiptStatus a cargado (incluso con payload completo de TransactionModal)', async () => {
+    await test('al subir el comprobante despues en Movimientos pasa receiptStatus a cargado (con payload completo de TransactionModal)', async () => {
         const res = await call('PATCH', `/api/admin/transactions/${createdTxId}`, {
             type: 'ingreso',
             currency: 'ARS',
@@ -99,31 +175,19 @@ try {
         assert.ok(tx.receiptImage?.url);
     });
 
-    await test('cobro de cuota sin accountId explícito cae automáticamente en AUTOSPORT SRL con comprobante pendiente', async () => {
-        const inst13 = await Installment.create({
-            saleId: sale._id,
-            clientId: client._id,
-            vehicleId: car._id,
-            installmentNumber: 13,
-            customerName: 'Juan Oyarso',
-            concept: 'Cuota 13',
-            amount: 500000,
-            paidAmount: 0,
-            currency: 'ARS',
-            status: 'pendiente',
-            dueDate: new Date('2027-01-09T15:00:00Z')
-        });
+    await test('cobro de cuota sin accountId explicito cae automaticamente en AUTOSPORT SRL con comprobante pendiente', async () => {
         const res = await call('POST', `/api/admin/installments/${inst13._id}/pay`, {
-            amount: 500000,
+            amount: 1108337,
             paymentMethod: 'transferencia',
             idempotencyKey: 'pay-inst-13-default'
         }, ownerToken);
         assert.equal(res.status, 200, JSON.stringify(res.json));
         assert.equal(String(res.json.transaction.accountId), String(autosportArs._id));
         assert.equal(res.json.transaction.receiptStatus, 'pendiente');
+        assert.match(res.json.transaction.concept, /Cuota #13 de 18/);
     });
 
-    console.log(`PASS: ${passed} installment payment & pending receipt scenarios.`);
+    console.log(`PASS: ${passed} installment payment, client/vehicle/plan-progress & pending receipt scenarios.`);
 } finally {
     await env.stop();
 }

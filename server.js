@@ -39,6 +39,12 @@ import Reservation from './src/models/Reservation.js';
 import Sale from './src/models/Sale.js';
 import Installment from './src/models/Installment.js';
 import { buildMonthlyPlan } from './src/services/monthlyInstallmentPlan.js';
+import {
+    buildInstallmentPlanProgressMap,
+    getInstallmentPlanProgress,
+    resolveInstallmentClient,
+    resolveInstallmentVehicle
+} from './src/utils/installmentPlanProgress.js';
 import CrmTask from './src/models/CrmTask.js';
 import AdminUser from './src/models/AdminUser.js';
 import AuditLog from './src/models/AuditLog.js';
@@ -8355,10 +8361,20 @@ app.get('/api/admin/installments', authenticateToken, requirePermission(PERMISSI
         if (req.query.status) query.status = req.query.status;
 
         const installments = await Installment.find(query)
-            .populate('clientId', 'firstName lastName fullName phone')
-            .populate('vehicleId', 'brand name plateOrVin')
+            .populate({
+                path: 'saleId',
+                select: '_id salePrice saleCurrency salesperson status saleDate financingDetails installmentsCount',
+                populate: [
+                    { path: 'clientId', select: 'firstName lastName fullName phone dni dniCuit email' },
+                    { path: 'vehicleId', select: 'brand name year plateOrVin color' }
+                ]
+            })
+            .populate('clientId', 'firstName lastName fullName phone dni dniCuit email')
+            .populate('vehicleId', 'brand name year plateOrVin color')
             .sort({ dueDate: 1, installmentNumber: 1 })
             .lean();
+
+        const planProgressMap = buildInstallmentPlanProgressMap(installments);
 
         // Buscar transacciones asociadas
         const installmentIds = installments.map(i => i._id);
@@ -8404,7 +8420,18 @@ app.get('/api/admin/installments', authenticateToken, requirePermission(PERMISSI
             financeSummary.balanceARS = financeSummary.ingresosARS - financeSummary.egresosARS;
             financeSummary.balanceUSD = financeSummary.ingresosUSD - financeSummary.egresosUSD;
 
-            return { ...inst, financeSummary };
+            const client = resolveInstallmentClient(inst);
+            const vehicle = resolveInstallmentVehicle(inst);
+            const planProgress = getInstallmentPlanProgress(inst, planProgressMap);
+
+            return {
+                ...inst,
+                client,
+                vehicle,
+                totalInstallments: planProgress.totalInstallments,
+                planProgress,
+                financeSummary
+            };
         });
 
         res.json(enrichedInstallments);
@@ -8438,16 +8465,18 @@ app.get('/api/admin/installments/monthly', authenticateToken, requirePermission(
         const allActiveInstallments = await Installment.find({ status: { $ne: 'anulada' } })
             .populate({
                 path: 'saleId',
-                select: '_id salePrice saleCurrency salesperson status saleDate',
+                select: '_id salePrice saleCurrency salesperson status saleDate financingDetails installmentsCount',
                 populate: [
-                    { path: 'clientId', select: 'firstName lastName fullName phone dni' },
-                    { path: 'vehicleId', select: 'brand name year plateOrVin price currency purchasePrice' }
+                    { path: 'clientId', select: 'firstName lastName fullName phone dni dniCuit email' },
+                    { path: 'vehicleId', select: 'brand name year plateOrVin color price currency purchasePrice' }
                 ]
             })
-            .populate('clientId', 'firstName lastName fullName phone dni')
-            .populate('vehicleId', 'brand name year plateOrVin price currency purchasePrice')
+            .populate('clientId', 'firstName lastName fullName phone dni dniCuit email')
+            .populate('vehicleId', 'brand name year plateOrVin color price currency purchasePrice')
             .sort({ dueDate: 1, installmentNumber: 1 })
             .lean();
+
+        const planProgressMap = buildInstallmentPlanProgressMap(allActiveInstallments);
 
         const installmentIds = allActiveInstallments.map(i => i._id);
         const transactions = await Transaction.find({
@@ -8532,13 +8561,16 @@ app.get('/api/admin/installments/monthly', authenticateToken, requirePermission(
             const daysOverdue = isOverdue ? Math.max(1, Math.floor((today - effectiveDueDate) / (1000 * 60 * 60 * 24))) : 0;
             const isAgreedDateOverdue = Boolean(isRescheduled && inst.rescheduledDate && today > new Date(inst.rescheduledDate));
 
-            const client = inst.clientId || inst.saleId?.clientId || { fullName: 'Sin cliente' };
-            const vehicle = inst.vehicleId || inst.saleId?.vehicleId || { brand: '', name: 'Sin vehículo', plateOrVin: '' };
+            const client = resolveInstallmentClient(inst);
+            const vehicle = resolveInstallmentVehicle(inst);
+            const planProgress = getInstallmentPlanProgress(inst, planProgressMap);
 
             return {
                 ...inst,
                 client,
                 vehicle,
+                totalInstallments: planProgress.totalInstallments,
+                planProgress,
                 currency,
                 amount,
                 paidAmount,
@@ -9183,10 +9215,33 @@ app.get('/api/admin/installments/:id/history', authenticateToken, requirePermiss
         await connectDB();
         const { id } = req.params;
         const installment = await Installment.findById(id)
-            .populate('clientId', 'firstName lastName fullName phone')
-            .populate('vehicleId', 'brand name year plateOrVin')
+            .populate({
+                path: 'saleId',
+                select: '_id salePrice saleCurrency salesperson status saleDate financingDetails installmentsCount',
+                populate: [
+                    { path: 'clientId', select: 'firstName lastName fullName phone dni dniCuit email' },
+                    { path: 'vehicleId', select: 'brand name year plateOrVin color' }
+                ]
+            })
+            .populate('clientId', 'firstName lastName fullName phone dni dniCuit email')
+            .populate('vehicleId', 'brand name year plateOrVin color')
             .lean();
         if (!installment) return res.status(404).json({ ok: false, message: 'Cuota no encontrada' });
+
+        const siblingFilter = installment.saleId?._id
+            ? { saleId: installment.saleId._id, status: { $ne: 'anulada' } }
+            : (installment.monthlyPlanId
+                ? { monthlyPlanId: installment.monthlyPlanId, status: { $ne: 'anulada' } }
+                : { _id: installment._id });
+        const siblingInstallments = await Installment.find(siblingFilter)
+            .select('_id saleId monthlyPlanId monthlyPlanSize installmentNumber amount paidAmount status clientId vehicleId')
+            .lean();
+        const planProgressMap = buildInstallmentPlanProgressMap(
+            siblingInstallments.map((item) => (String(item._id) === String(installment._id) ? installment : item))
+        );
+        const planProgress = getInstallmentPlanProgress(installment, planProgressMap);
+        const client = resolveInstallmentClient(installment);
+        const vehicle = resolveInstallmentVehicle(installment);
 
         const transactions = await Transaction.find({
             installmentId: installment._id,
@@ -9195,7 +9250,16 @@ app.get('/api/admin/installments/:id/history', authenticateToken, requirePermiss
 
         res.json({
             ok: true,
-            installment,
+            installment: {
+                ...installment,
+                client,
+                vehicle,
+                totalInstallments: planProgress.totalInstallments,
+                planProgress
+            },
+            client,
+            vehicle,
+            planProgress,
             rescheduleHistory: installment.rescheduleHistory || [],
             installmentAuditLog: installment.installmentAuditLog || [],
             transactions

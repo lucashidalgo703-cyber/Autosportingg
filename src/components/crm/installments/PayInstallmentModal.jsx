@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, HandCoins, AlertCircle, Upload } from 'lucide-react';
+import Link from 'next/link';
+import { X, HandCoins, AlertCircle, Upload, User, Car, Hash, ExternalLink } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const roundMoney = (val) => {
@@ -19,6 +20,27 @@ const pickPreferredAccount = (compatibleAccounts, currency) => {
     if (exactMatch) return exactMatch;
     const partialMatch = compatibleAccounts.find(a => /^autosport\s*srl/i.test(String(a.name || '').trim()));
     return partialMatch || compatibleAccounts[0];
+};
+
+const resolveClientInfo = (installment) => {
+    const raw = installment?.client || installment?.clientId || installment?.saleId?.clientId || {};
+    const composed = [raw.firstName, raw.lastName].filter(Boolean).join(' ').trim();
+    return {
+        id: raw._id || null,
+        name: raw.fullName || composed || installment?.customerName || 'Sin cliente',
+        phone: raw.phone || installment?.customerPhone || '',
+        dni: raw.dni || ''
+    };
+};
+
+const resolveVehicleInfo = (installment) => {
+    const raw = installment?.vehicle || installment?.vehicleId || installment?.saleId?.vehicleId || {};
+    const base = [raw.brand, raw.name].filter(Boolean).join(' ').trim();
+    const label = raw.label || [base, raw.year].filter(Boolean).join(' ').trim() || 'Sin vehículo';
+    return {
+        label,
+        plate: raw.plateOrVin || ''
+    };
 };
 
 export default function PayInstallmentModal({ isOpen, onClose, installment, accounts, onPay, isSubmitting }) {
@@ -57,6 +79,20 @@ export default function PayInstallmentModal({ isOpen, onClose, installment, acco
     const compatibleAccounts = (accounts || []).filter(a => a.currency === installment.currency && a.isActive !== false);
     const balance = roundMoney(Math.max(0, Number(installment.amount || 0) - Number(installment.paidAmount || 0)));
     const selectedAccount = compatibleAccounts.find(a => a._id === formData.accountId) || null;
+
+    const clientInfo = resolveClientInfo(installment);
+    const vehicleInfo = resolveVehicleInfo(installment);
+    const instNum = Number(installment.installmentNumber || 1);
+    const totalInst = Math.max(
+        Number(installment.planProgress?.totalInstallments || 0),
+        Number(installment.totalInstallments || 0),
+        Number(installment.monthlyPlanSize || 0),
+        instNum,
+        1
+    );
+    const planProgress = installment.planProgress || null;
+    const paidCount = Number(planProgress?.paidCount ?? 0);
+    const currentInst = Number(planProgress?.currentInstallmentNumber || instNum);
 
     const handleSubmit = async (e) => {
         if (e?.preventDefault) e.preventDefault();
@@ -108,17 +144,17 @@ export default function PayInstallmentModal({ isOpen, onClose, installment, acco
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
             <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={() => !busy && onClose()}></div>
-            <div className="bg-crm-surface border border-neutral-800 rounded-2xl w-full max-w-md relative z-10 flex flex-col shadow-2xl">
+            <div className="bg-crm-surface border border-neutral-800 rounded-2xl w-full max-w-md max-h-[90vh] relative z-10 flex flex-col shadow-2xl overflow-hidden">
 
-                <div className="p-6 border-b border-neutral-800 flex justify-between items-center shrink-0">
+                <div className="p-5 border-b border-neutral-800 flex justify-between items-center shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-xl bg-blue-500/20 text-blue-400 flex items-center justify-center border border-blue-500/30">
                             <HandCoins size={20} />
                         </div>
                         <div>
-                            <h2 className="text-xl font-bold text-white">Saldar Cuota</h2>
-                            <p className="text-xs text-neutral-400 mt-1">
-                                {installment.concept || `Cuota ${installment.installmentNumber || ''}`} - {installment.currency} {Number(installment.amount).toLocaleString('es-AR')}
+                            <h2 className="text-lg font-bold text-white">Saldar Cuota</h2>
+                            <p className="text-xs text-neutral-400 mt-0.5">
+                                Cuota #{instNum} de {totalInst} — {installment.currency} {Number(installment.amount || 0).toLocaleString('es-AR')}
                             </p>
                         </div>
                     </div>
@@ -132,7 +168,7 @@ export default function PayInstallmentModal({ isOpen, onClose, installment, acco
                     </button>
                 </div>
 
-                <div className="p-6 overflow-y-auto">
+                <div className="p-5 overflow-y-auto">
                     <form id="pay-installment-form" noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
 
                         {error && (
@@ -142,7 +178,63 @@ export default function PayInstallmentModal({ isOpen, onClose, installment, acco
                             </div>
                         )}
 
-                        <div className="p-4 bg-black/40 border border-neutral-800 rounded-xl mb-1">
+                        {/* Detalle del cliente, vehículo y avance de cuotas */}
+                        <div className="p-3.5 bg-black/40 border border-neutral-800 rounded-xl space-y-2.5 text-xs">
+                            <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-start gap-2 min-w-0">
+                                    <User size={14} className="text-neutral-400 shrink-0 mt-0.5" />
+                                    <div className="min-w-0">
+                                        <span className="text-[10px] uppercase tracking-wider text-neutral-500 block font-bold">Cliente</span>
+                                        <span className="text-white font-bold block truncate">{clientInfo.name}</span>
+                                        {(clientInfo.phone || clientInfo.dni) && (
+                                            <span className="text-[11px] text-neutral-400 font-mono block">
+                                                {[clientInfo.phone, clientInfo.dni ? `DNI ${clientInfo.dni}` : ''].filter(Boolean).join(' · ')}
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                                {clientInfo.id && (
+                                    <Link
+                                        href={`/admin/clientes/${clientInfo.id}`}
+                                        className="shrink-0 inline-flex items-center gap-1 text-[10px] font-semibold text-blue-400 hover:text-blue-300 underline"
+                                    >
+                                        Ver cliente
+                                        <ExternalLink size={10} />
+                                    </Link>
+                                )}
+                            </div>
+
+                            <div className="border-t border-neutral-800/80 pt-2 flex items-start gap-2">
+                                <Car size={14} className="text-neutral-400 shrink-0 mt-0.5" />
+                                <div className="min-w-0">
+                                    <span className="text-[10px] uppercase tracking-wider text-neutral-500 block font-bold">Vehículo comprado</span>
+                                    <span className="text-white font-bold block truncate">{vehicleInfo.label}</span>
+                                    {vehicleInfo.plate && (
+                                        <span className="text-[11px] text-neutral-400 font-mono">{vehicleInfo.plate}</span>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="border-t border-neutral-800/80 pt-2 grid grid-cols-2 gap-2">
+                                <div className="flex items-start gap-2">
+                                    <Hash size={14} className="text-neutral-400 shrink-0 mt-0.5" />
+                                    <div>
+                                        <span className="text-[10px] uppercase tracking-wider text-neutral-500 block font-bold">N° de cuota</span>
+                                        <span className="text-white font-mono font-bold">Cuota #{instNum} de {totalInst}</span>
+                                    </div>
+                                </div>
+                                <div>
+                                    <span className="text-[10px] uppercase tracking-wider text-neutral-500 block font-bold">Qué cuota va</span>
+                                    <span className="text-sky-400 font-semibold block">
+                                        {planProgress?.allPaid
+                                            ? `Plan completo (${paidCount}/${totalInst})`
+                                            : `Va por la #${currentInst} (${paidCount}/${totalInst} pagadas)`}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="p-3.5 bg-black/40 border border-neutral-800 rounded-xl">
                             <div className="flex justify-between items-center">
                                 <span className="text-sm text-neutral-400">Saldo Pendiente</span>
                                 <span className="text-lg font-black text-white">{installment.currency} {balance.toLocaleString('es-AR')}</span>
@@ -228,7 +320,7 @@ export default function PayInstallmentModal({ isOpen, onClose, installment, acco
                     </form>
                 </div>
 
-                <div className="p-6 border-t border-neutral-800 shrink-0 flex gap-3">
+                <div className="p-5 border-t border-neutral-800 shrink-0 flex gap-3">
                     <button
                         type="button"
                         onClick={onClose}

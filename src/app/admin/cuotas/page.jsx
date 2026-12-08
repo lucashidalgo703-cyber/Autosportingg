@@ -528,10 +528,27 @@ export default function CuotasPage() {
                             </thead>
                             <tbody className="divide-y divide-neutral-800/60 text-neutral-300">
                                 {items.map((item) => {
-                                    const clientName = item.client?.fullName || item.client?.firstName || 'Sin cliente';
-                                    const clientPhone = item.client?.phone || '';
-                                    const vehicleText = item.vehicle?.brand ? `${item.vehicle.brand} ${item.vehicle.name || ''}` : 'Vehículo';
+                                    const clientName = item.client?.fullName || item.client?.firstName || item.customerName || 'Sin cliente';
+                                    const clientPhone = item.client?.phone || item.customerPhone || '';
+                                    const clientDni = item.client?.dni || '';
+                                    const clientId = item.client?._id || null;
+                                    const vehicleBase = item.vehicle?.brand ? `${item.vehicle.brand} ${item.vehicle.name || ''}`.trim() : (item.vehicle?.label || 'Vehículo');
+                                    const vehicleText = item.vehicle?.year && !vehicleBase.includes(String(item.vehicle.year))
+                                        ? `${vehicleBase} ${item.vehicle.year}`
+                                        : vehicleBase;
                                     const vehiclePlate = item.vehicle?.plateOrVin || '';
+
+                                    const instNum = Number(item.installmentNumber || 1);
+                                    const totalInst = Math.max(
+                                        Number(item.planProgress?.totalInstallments || 0),
+                                        Number(item.totalInstallments || 0),
+                                        Number(item.monthlyPlanSize || 0),
+                                        instNum,
+                                        1
+                                    );
+                                    const paidCount = Number(item.planProgress?.paidCount ?? 0);
+                                    const currentInst = Number(item.planProgress?.currentInstallmentNumber || instNum);
+                                    const planAllPaid = Boolean(item.planProgress?.allPaid);
 
                                     const curr = item.currency === 'USD' ? 'USD' : '$';
                                     const origDueStr = item.originalDueDate ? new Date(item.originalDueDate).toLocaleDateString('es-AR') : '-';
@@ -541,9 +558,31 @@ export default function CuotasPage() {
                                         <tr key={item._id} className="hover:bg-neutral-800/40 transition-colors">
                                             {/* Cliente */}
                                             <td className="py-3.5 px-4">
-                                                <div className="flex flex-col">
-                                                    <span className="font-bold text-white">{clientName}</span>
-                                                    {clientPhone && <span className="text-[10px] text-neutral-500 font-mono">{clientPhone}</span>}
+                                                <div className="flex flex-col gap-0.5">
+                                                    {clientId ? (
+                                                        <Link
+                                                            href={`/admin/clientes/${clientId}`}
+                                                            className="font-bold text-white hover:text-blue-400 transition-colors"
+                                                            title="Ver ficha completa del cliente"
+                                                        >
+                                                            {clientName}
+                                                        </Link>
+                                                    ) : (
+                                                        <span className="font-bold text-white">{clientName}</span>
+                                                    )}
+                                                    {(clientPhone || clientDni) && (
+                                                        <span className="text-[10px] text-neutral-500 font-mono">
+                                                            {[clientPhone, clientDni ? `DNI ${clientDni}` : ''].filter(Boolean).join(' · ')}
+                                                        </span>
+                                                    )}
+                                                    {clientId && (
+                                                        <Link
+                                                            href={`/admin/clientes/${clientId}`}
+                                                            className="text-[10px] text-blue-400 hover:text-blue-300 underline w-fit"
+                                                        >
+                                                            Ver cliente
+                                                        </Link>
+                                                    )}
                                                 </div>
                                             </td>
 
@@ -559,16 +598,21 @@ export default function CuotasPage() {
                                                 </div>
                                             </td>
 
-                                            {/* Número de cuota y venta */}
+                                            {/* Número de cuota, avance y venta */}
                                             <td className="py-3.5 px-4">
-                                                <div className="flex flex-col">
+                                                <div className="flex flex-col gap-0.5">
                                                     <span className="font-bold text-white font-mono">
-                                                        #{item.installmentNumber || 1}{item.monthlyPlanId ? (item.monthlyPlanSize && ` de ${item.monthlyPlanSize}`) : ` de ${item.totalInstallments || 1}`}
+                                                        Cuota #{instNum} de {totalInst}
+                                                    </span>
+                                                    <span className={`text-[10px] font-medium ${planAllPaid ? 'text-emerald-400' : 'text-sky-400'}`}>
+                                                        {planAllPaid
+                                                            ? `Plan completo (${paidCount}/${totalInst})`
+                                                            : `Va por la #${currentInst} · ${paidCount}/${totalInst} pagadas`}
                                                     </span>
                                                     {item.saleId?._id && (
                                                         <Link
                                                             href={`/admin/ventas/${item.saleId._id}`}
-                                                            className="text-[10px] text-blue-400 hover:text-blue-300 underline"
+                                                            className="text-[10px] text-blue-400 hover:text-blue-300 underline w-fit"
                                                         >
                                                             Ver venta
                                                         </Link>
