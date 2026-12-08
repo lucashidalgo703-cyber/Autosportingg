@@ -3,9 +3,23 @@ import toast from 'react-hot-toast';
 import { parseResponseSafe } from '../../../../utils/apiHelper';
 import { PieChart, Loader2 } from 'lucide-react';
 
+function getArgentinaCurrentPeriod() {
+    try {
+        const parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'America/Argentina/Buenos_Aires',
+            year: 'numeric',
+            month: '2-digit'
+        }).formatToParts(new Date());
+        const y = parts.find(p => p.type === 'year')?.value;
+        const m = parts.find(p => p.type === 'month')?.value;
+        if (y && m) return `${y}-${m}`;
+    } catch { /* fallback below */ }
+    return new Date().toISOString().slice(0, 7);
+}
+
 export default function RentabilidadTab() {
-    const [period, setPeriod] = useState(() => new Date().toISOString().slice(0, 7));
-    const [currency, setCurrency] = useState('USD');
+    const [period, setPeriod] = useState(getArgentinaCurrentPeriod);
+    const [currency, setCurrency] = useState('ARS');
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(false);
 
@@ -14,8 +28,13 @@ export default function RentabilidadTab() {
         try {
             const token = localStorage.getItem('token');
             const res = await fetch(`/api/admin/finance/profitability?period=${period}`, {
-                headers: { Authorization: `Bearer ${token}` }
+                headers: { Authorization: `Bearer ${token}` },
+                cache: 'no-store'
             });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                throw new Error(err.message || `Error ${res.status}`);
+            }
             setData(await parseResponseSafe(res));
         } catch (error) {
             toast.error('Error cargando rentabilidad: ' + error.message);
@@ -32,14 +51,32 @@ export default function RentabilidadTab() {
         return `${currency === 'USD' ? 'USD' : 'ARS'} ${Number(amount || 0).toLocaleString('es-AR')}`;
     };
 
-    const income = data ? (currency === 'USD' ? data.totalsUSD.ingresos : data.totalsARS.ingresos) : 0;
-    const expense = data ? (currency === 'USD' ? data.totalsUSD.egresos : data.totalsARS.egresos) : 0;
-    const net = data ? (currency === 'USD' ? data.neto.USD : data.neto.ARS) : 0;
+    const income = data ? (currency === 'USD' ? data.totalsUSD?.ingresos : data.totalsARS?.ingresos) : 0;
+    const expense = data ? (currency === 'USD' ? data.totalsUSD?.egresos : data.totalsARS?.egresos) : 0;
+    const net = data ? (currency === 'USD' ? data.neto?.USD : data.neto?.ARS) : 0;
+
+    const activeResCount = currency === 'USD'
+        ? (data?.activeReservations?.countUSD ?? 0)
+        : (data?.activeReservations?.countARS ?? data?.activeReservations?.count ?? 0);
+    const activeResTotal = currency === 'USD'
+        ? (data?.activeReservations?.totalUSD ?? 0)
+        : (data?.activeReservations?.totalARS ?? 0);
+
+    const pendingInstCount = currency === 'USD'
+        ? (data?.pendingInstallments?.countUSD ?? 0)
+        : (data?.pendingInstallments?.countARS ?? data?.pendingInstallments?.count ?? 0);
+    const pendingInstTotal = currency === 'USD'
+        ? (data?.pendingInstallments?.totalUSD ?? 0)
+        : (data?.pendingInstallments?.totalARS ?? 0);
 
     const categories = data?.categories?.[currency] || {};
     const catKeys = Object.keys(categories);
-    const incomeCats = catKeys.filter(k => categories[k].ingresos > 0);
-    const expenseCats = catKeys.filter(k => categories[k].egresos > 0);
+    const incomeCats = catKeys
+        .filter(k => Number(categories[k]?.ingresos || 0) > 0)
+        .sort((a, b) => Number(categories[b].ingresos) - Number(categories[a].ingresos));
+    const expenseCats = catKeys
+        .filter(k => Number(categories[k]?.egresos || 0) > 0)
+        .sort((a, b) => Number(categories[b].egresos) - Number(categories[a].egresos));
 
     return (
         <div className="space-y-6">
@@ -88,13 +125,13 @@ export default function RentabilidadTab() {
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                         <div className="rounded-xl border border-crm-border bg-crm-bg p-4">
                             <h3 className="text-[11px] font-black uppercase tracking-wider text-crm-fg-subtle">SEÑAS ACTIVAS</h3>
-                            <p className="mt-2 text-xl font-black text-crm-fg">{data?.activeReservations?.count || 0} Vigentes</p>
-                            <p className="mt-1 text-sm font-bold text-crm-fg-muted">Total: {formatMoney(currency === 'USD' ? data?.activeReservations?.totalUSD : data?.activeReservations?.totalARS)}</p>
+                            <p className="mt-2 text-xl font-black text-crm-fg">{activeResCount} Vigentes</p>
+                            <p className="mt-1 text-sm font-bold text-crm-fg-muted">Total: {formatMoney(activeResTotal)}</p>
                         </div>
                         <div className="rounded-xl border border-crm-border bg-crm-bg p-4">
                             <h3 className="text-[11px] font-black uppercase tracking-wider text-crm-fg-subtle">CUOTAS PENDIENTES</h3>
-                            <p className="mt-2 text-xl font-black text-crm-fg">{data?.pendingInstallments?.count || 0} Pendientes</p>
-                            <p className="mt-1 text-sm font-bold text-crm-fg-muted">Total: {formatMoney(currency === 'USD' ? data?.pendingInstallments?.totalUSD : data?.pendingInstallments?.totalARS)}</p>
+                            <p className="mt-2 text-xl font-black text-crm-fg">{pendingInstCount} Pendientes</p>
+                            <p className="mt-1 text-sm font-bold text-crm-fg-muted">Total: {formatMoney(pendingInstTotal)}</p>
                         </div>
                     </div>
 

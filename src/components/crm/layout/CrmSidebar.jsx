@@ -77,6 +77,12 @@ const menuGroups = [
                 badge: 'PIN',
                 prefetch: false,
                 isPrivate: true
+            },
+            {
+                name: 'Auditoría',
+                path: '/admin/auditoria',
+                icon: '🛡️',
+                prefetch: false
             }
         ]
     },

@@ -14944,11 +14944,14 @@ app.get('/api/admin/finance/profitability', authenticateToken, requirePermission
             return res.status(400).json({ message: 'Periodo inválido' });
         }
 
-        const [year, month] = period.split('-');
-        const startDate = new Date(year, month - 1, 1);
-        const endDate = new Date(year, month, 0, 23, 59, 59, 999);
+        const [yearStr, monthStr] = period.split('-');
+        const y = parseInt(yearStr, 10);
+        const m = parseInt(monthStr, 10);
+        // Rango mensual en zona horaria Argentina (UTC-3)
+        const startDate = new Date(Date.UTC(y, m - 1, 1, 3, 0, 0, 0));
+        const endDate = new Date(Date.UTC(y, m, 1, 2, 59, 59, 999));
 
-        // 1. Transacciones (ingresos/egresos operativos, excluyendo reportes)
+        // 1. Transacciones (ingresos/egresos operativos activos del periodo)
         const txs = await Transaction.find({
             date: { $gte: startDate, $lte: endDate },
             status: 'activo',
@@ -14961,48 +14964,67 @@ app.get('/api/admin/finance/profitability', authenticateToken, requirePermission
         const totalsUSD = { ingresos: 0, egresos: 0 };
 
         for (const tx of txs) {
-            const cur = tx.currency;
-            if (!categories[cur][tx.category]) {
-                categories[cur][tx.category] = { ingresos: 0, egresos: 0 };
+            const cur = String(tx.currency || 'ARS').toUpperCase() === 'USD' ? 'USD' : 'ARS';
+            const cat = String(tx.category || 'Sin categoría').trim() || 'Sin categoría';
+            const amount = Number(tx.amount || 0);
+            if (!Number.isFinite(amount)) continue;
+
+            if (!categories[cur][cat]) {
+                categories[cur][cat] = { ingresos: 0, egresos: 0 };
             }
-            if (tx.type === 'Ingreso') {
-                categories[cur][tx.category].ingresos += tx.amount;
-                neto[cur] += tx.amount;
-                if(cur==='ARS') totalsARS.ingresos += tx.amount;
-                else totalsUSD.ingresos += tx.amount;
+            if (String(tx.type || '').toLowerCase() === 'ingreso') {
+                categories[cur][cat].ingresos = roundMoney(categories[cur][cat].ingresos + amount);
+                neto[cur] = roundMoney(neto[cur] + amount);
+                if (cur === 'ARS') totalsARS.ingresos = roundMoney(totalsARS.ingresos + amount);
+                else totalsUSD.ingresos = roundMoney(totalsUSD.ingresos + amount);
             } else {
-                categories[cur][tx.category].egresos += tx.amount;
-                neto[cur] -= tx.amount;
-                if(cur==='ARS') totalsARS.egresos += tx.amount;
-                else totalsUSD.egresos += tx.amount;
+                categories[cur][cat].egresos = roundMoney(categories[cur][cat].egresos + amount);
+                neto[cur] = roundMoney(neto[cur] - amount);
+                if (cur === 'ARS') totalsARS.egresos = roundMoney(totalsARS.egresos + amount);
+                else totalsUSD.egresos = roundMoney(totalsUSD.egresos + amount);
             }
         }
 
-        // 2. Señas activas
-        const reservations = await Reservation.find({
-            reservationDate: { $gte: startDate, $lte: endDate },
-            status: 'vigente'
-        }).lean();
+        // 2. Señas activas vigentes (Reservation usa status: 'activa', depositAmount, depositCurrency)
+        const reservations = await Reservation.find({ status: 'activa' }).lean();
+        const resArs = reservations.filter(r => String(r.depositCurrency || r.agreedCurrency || 'ARS').toUpperCase() !== 'USD');
+        const resUsd = reservations.filter(r => String(r.depositCurrency || r.agreedCurrency || 'ARS').toUpperCase() === 'USD');
 
         const activeReservations = {
             count: reservations.length,
-            totalARS: reservations.filter(r => r.currency === 'ARS').reduce((acc, r) => acc + r.amount, 0),
-            totalUSD: reservations.filter(r => r.currency === 'USD').reduce((acc, r) => acc + r.amount, 0),
+            countARS: resArs.length,
+            countUSD: resUsd.length,
+            totalARS: roundMoney(resArs.reduce((acc, r) => acc + Number(r.depositAmount || 0), 0)),
+            totalUSD: roundMoney(resUsd.reduce((acc, r) => acc + Number(r.depositAmount || 0), 0)),
         };
 
-        // 3. Cuotas Pendientes
-        const installments = await Installment.find({
-            dueDate: { $gte: startDate, $lte: endDate },
-            status: 'pendiente'
+        // 3. Cuotas Pendientes del período (pendientes, parciales, vencidas o reprogramadas con saldo > 0)
+        const rawInstallments = await Installment.find({
+            status: { $in: ['pendiente', 'parcial', 'vencida', 'reprogramada'] }
         }).lean();
 
+        const periodPendingInstallments = rawInstallments.filter(inst => {
+            const pending = Math.max(0, Number(inst.amount || 0) - Number(inst.paidAmount || 0));
+            if (pending <= 0) return false;
+            const effDue = inst.isRescheduled && inst.rescheduledDate
+                ? new Date(inst.rescheduledDate)
+                : new Date(inst.originalDueDate || inst.dueDate);
+            return effDue >= startDate && effDue <= endDate;
+        });
+
+        const instArs = periodPendingInstallments.filter(i => String(i.currency || 'ARS').toUpperCase() !== 'USD');
+        const instUsd = periodPendingInstallments.filter(i => String(i.currency || 'ARS').toUpperCase() === 'USD');
+
         const pendingInstallments = {
-            count: installments.length,
-            totalARS: installments.filter(r => r.currency === 'ARS').reduce((acc, r) => acc + r.amount, 0),
-            totalUSD: installments.filter(r => r.currency === 'USD').reduce((acc, r) => acc + r.amount, 0),
+            count: periodPendingInstallments.length,
+            countARS: instArs.length,
+            countUSD: instUsd.length,
+            totalARS: roundMoney(instArs.reduce((acc, i) => acc + Math.max(0, Number(i.amount || 0) - Number(i.paidAmount || 0)), 0)),
+            totalUSD: roundMoney(instUsd.reduce((acc, i) => acc + Math.max(0, Number(i.amount || 0) - Number(i.paidAmount || 0)), 0)),
         };
 
         res.json({
+            period,
             neto,
             categories,
             totalsARS,
