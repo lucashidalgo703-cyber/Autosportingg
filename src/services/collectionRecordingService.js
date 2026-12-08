@@ -125,6 +125,7 @@ async function collectionInSession(user, input, options, session) {
     const [transaction] = await Transaction.create([{
         _id: transactionId, module: 'crm_v2', source: input.source || (installment ? 'cuota' : sale ? 'venta' : input.reservationId ? 'reserva' : 'manual'),
         type: 'Ingreso', amount, currency: input.currency, description: input.description || input.concept, concept: input.concept, bankDescription: input.bankDescription ? String(input.bankDescription).trim() : undefined, userDetail: input.userDetail ? String(input.userDetail).trim() : undefined, receiptImage: input.receiptImage && input.receiptImage.url ? { url: String(input.receiptImage.url), fileName: String(input.receiptImage.fileName || 'comprobante.png').slice(0, 180), mimeType: String(input.receiptImage.mimeType || 'image/png').slice(0, 60), uploadedAt: new Date() } : undefined,
+        receiptStatus: input.receiptImage && input.receiptImage.url ? 'cargado' : (['no_aplica', 'pendiente', 'cargado'].includes(input.receiptStatus) ? input.receiptStatus : 'no_aplica'),
         category: input.category, paymentMethod: input.paymentMethod || 'transferencia', date, notes: input.notes || '',
         accountId: account._id, status: 'activo', saleId: input.saleId || undefined, reservationId: input.reservationId || undefined,
         clientId: input.clientId || undefined, vehicleId: input.vehicleId || undefined, installmentId: input.installmentId || undefined,
@@ -170,9 +171,29 @@ export async function payInstallmentAtomic(user, installmentId, input, options =
     if (!validId(installmentId)) fail('Cuota no válida.');
     const installment = await Installment.findById(installmentId).lean();
     if (!installment) fail('Cuota no encontrada.', 404);
+    const linkedSale = installment.saleId ? await Sale.findById(installment.saleId).select('clientId vehicleId status').lean() : null;
+    if (linkedSale && linkedSale.status === 'cancelada') fail('La venta asociada a esta cuota está cancelada.', 409);
+    const resolvedClientId = linkedSale?.clientId || installment.clientId || undefined;
+    const resolvedVehicleId = linkedSale?.vehicleId || installment.vehicleId || undefined;
+    const resolvedAccountId = input.accountId && validId(String(input.accountId)) ? String(input.accountId) : undefined;
+    const customerLabel = installment.customerName ? ` · ${installment.customerName}` : '';
+    const hasReceipt = Boolean(input.receiptImage && input.receiptImage.url);
     return recordCrmCollection(user, {
-        ...input, paymentMethod: input.paymentMethod || 'efectivo', installmentId, currency: installment.currency, saleId: installment.saleId, clientId: installment.clientId,
-        vehicleId: installment.vehicleId, paymentDestination: 'installment', source: 'cuota', concept: 'Cobro de Cuota', category: 'Cobranzas',
-        description: `Cobro cuota ${installment.installmentNumber || ''} - ${installment.concept || ''}`
-    }, { ...options, requireAccount: true, strictDestination: true });
+        ...input,
+        accountId: resolvedAccountId,
+        paymentMethod: input.paymentMethod || 'transferencia',
+        installmentId,
+        currency: installment.currency,
+        saleId: linkedSale ? linkedSale._id : undefined,
+        clientId: resolvedClientId,
+        vehicleId: resolvedVehicleId,
+        paymentDestination: 'installment',
+        source: 'cuota',
+        concept: `Cobro de Cuota ${installment.installmentNumber || ''}${customerLabel}`.trim(),
+        category: 'Cobranzas',
+        userDetail: input.userDetail || (input.notes && input.notes !== "Cobro de cuota" ? input.notes : `Cuota ${installment.installmentNumber || ""}${customerLabel}`.trim()),
+        beneficiary: input.beneficiary || installment.customerName || undefined,
+        receiptStatus: hasReceipt ? 'cargado' : (input.receiptStatus || 'pendiente'),
+        description: `Cobro cuota ${installment.installmentNumber || ""} - ${installment.concept || ""}`
+    }, { ...options, requireAccount: Boolean(resolvedAccountId), strictDestination: Boolean(linkedSale) });
 }

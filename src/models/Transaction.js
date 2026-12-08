@@ -60,6 +60,7 @@ const transactionSchema = new mongoose.Schema({
         mimeType: { type: String },
         uploadedAt: { type: Date }
     },
+    receiptStatus: { type: String, enum: ['no_aplica', 'pendiente', 'cargado'], default: 'no_aplica', index: true },
     paymentMethod: {
         type: String,
         set: normalizeTransactionPaymentMethod,

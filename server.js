@@ -7971,6 +7971,7 @@ app.patch('/api/admin/transactions/:id', authenticateToken, requirePermission(PE
             const nextReceiptKey = `${normalizedReceiptImage?.url || ''}|${normalizedReceiptImage?.fileName || ''}`;
             if (prevReceiptKey !== nextReceiptKey) {
                 tx.receiptImage = normalizedReceiptImage || undefined;
+                tx.receiptStatus = normalizedReceiptImage?.url ? 'cargado' : (tx.receiptStatus === 'cargado' ? 'pendiente' : tx.receiptStatus);
                 hasChanges = true;
             }
         }

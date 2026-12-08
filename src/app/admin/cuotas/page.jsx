@@ -69,6 +69,7 @@ export default function CuotasPage() {
     const [historyModalId, setHistoryModalId] = useState(null);
     const [updatingStatusId, setUpdatingStatusId] = useState(null);
     const [directPayItem, setDirectPayItem] = useState(null);
+    const [payingInstallment, setPayingInstallment] = useState(false);
     const [monthlyPlanOpen, setMonthlyPlanOpen] = useState(false);
     const [updatingPlanItem, setUpdatingPlanItem] = useState(null);
     const [isCreateInstallmentOpen, setIsCreateInstallmentOpen] = useState(false);
@@ -745,44 +746,55 @@ export default function CuotasPage() {
             {directPayItem && (
                 <PayInstallmentModal
                     isOpen={Boolean(directPayItem)}
-                    onClose={() => setDirectPayItem(null)}
+                    onClose={() => !payingInstallment && setDirectPayItem(null)}
                     installment={directPayItem}
                     accounts={accounts}
+                    isSubmitting={payingInstallment}
                     onPay={async (id, payData) => {
-                        const token = localStorage.getItem('token');
-                        if (payData.isManual || payData.accountId === 'manual_no_account') {
-                            const res = await fetch(`/api/admin/installments/${id}`, {
-                                method: 'PATCH',
-                                headers: {
-                                    'Content-Type': 'application/json',
-                                    'Authorization': `Bearer ${token}`
-                                },
-                                body: JSON.stringify({
-                                    status: 'pagada_manual',
-                                    paidAmount: Number(payData.amount),
-                                    paymentMethod: payData.paymentMethod || 'efectivo',
-                                    notes: payData.notes || '',
-                                    paymentDate: new Date().toISOString(),
-                                    monthlyPlanCollected: true
-                                })
-                            });
-                            const d = await res.json();
-                            if (!res.ok) throw new Error(d.message || 'Error al marcar cuota como pagada');
-                        } else {
-                            const res = await fetch(`/api/admin/installments/${id}/pay`, {
-                                method: 'POST',
-                                headers: {
-                                    'Content-Type': 'application/json',
-                                    'Authorization': `Bearer ${token}`
-                                },
-                                body: JSON.stringify(payData)
-                            });
-                            const d = await res.json();
-                            if (!res.ok) throw new Error(d.message || 'Error registrando cobro');
+                        setPayingInstallment(true);
+                        try {
+                            const token = localStorage.getItem('token');
+                            if (payData.isManual || payData.accountId === 'manual_no_account') {
+                                const res = await fetch(`/api/admin/installments/${id}`, {
+                                    method: 'PATCH',
+                                    headers: {
+                                        'Content-Type': 'application/json',
+                                        'Authorization': `Bearer ${token}`
+                                    },
+                                    body: JSON.stringify({
+                                        status: 'pagada_manual',
+                                        paidAmount: Number(payData.amount),
+                                        paymentMethod: payData.paymentMethod || 'transferencia',
+                                        notes: payData.notes || '',
+                                        paymentDate: new Date().toISOString(),
+                                        monthlyPlanCollected: true
+                                    })
+                                });
+                                const d = await res.json().catch(() => ({}));
+                                if (!res.ok) throw new Error(d.message || 'Error al marcar cuota como pagada');
+                                toast.success('Cuota marcada como cobrada');
+                            } else {
+                                const res = await fetch(`/api/admin/installments/${id}/pay`, {
+                                    method: 'POST',
+                                    headers: {
+                                        'Content-Type': 'application/json',
+                                        'Authorization': `Bearer ${token}`
+                                    },
+                                    body: JSON.stringify({
+                                        ...payData,
+                                        receiptStatus: 'pendiente'
+                                    })
+                                });
+                                const d = await res.json().catch(() => ({}));
+                                if (!res.ok) throw new Error(d.message || 'Error registrando cobro');
+                                const accName = accounts.find(a => a._id === payData.accountId)?.name || (directPayItem?.currency === "USD" ? "AUTOSPORT SRL USD" : "AUTOSPORT SRL");
+                                toast.success(`Cobro acreditado en ${accName} (comprobante pendiente de subir)`);
+                            }
+                            setDirectPayItem(null);
+                            await Promise.all([fetchMonthlyData(), fetchAccounts()]);
+                        } finally {
+                            setPayingInstallment(false);
                         }
-                        toast.success('Cobro registrado exitosamente');
-                        setDirectPayItem(null);
-                        fetchMonthlyData();
                     }}
                 />
             )}

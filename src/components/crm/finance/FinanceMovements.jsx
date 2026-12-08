@@ -382,6 +382,18 @@ export default function FinanceMovements({
                     <Eye size={10} /> Ver captura
                 </button>
             );
+        } else if (tx.receiptStatus === 'pendiente' && tx.status !== 'anulado') {
+            items.push(
+                <button
+                    key="receipt-pending"
+                    type="button"
+                    onClick={() => canWrite && onEdit?.(tx)}
+                    title="Hacé clic para subir el comprobante a este movimiento"
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-500/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300 transition hover:bg-amber-500/25"
+                >
+                    <ImageUp size={10} /> Comprobante pendiente de subir
+                </button>
+            );
         }
 
         if (!items.length) return null;
