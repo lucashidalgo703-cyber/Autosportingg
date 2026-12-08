@@ -1,18 +1,17 @@
 'use client';
 
 import { Suspense } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 
 function LinkedRecord({ parameter, children }) {
     const search = useSearchParams();
-    const router = useRouter();
     const id = search.get(parameter);
     if (id === null) return null;
 
     function close() {
         const url = new URL(window.location.href);
         url.searchParams.delete(parameter);
-        router.replace(url.pathname + url.search + url.hash, { scroll: false });
+        window.history.replaceState(null, '', url.pathname + url.search + url.hash);
     }
 
     if (!/^[a-f\d]{24}$/i.test(id)) {
