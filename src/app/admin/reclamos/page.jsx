@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { AlertTriangle, Plus, Search, Pencil, ChevronRight, CalendarClock, CarFront, Clock, CheckCircle2, User, FileText, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import PermissionGuard from '../../../components/crm/layout/PermissionGuard';
+import ClientSelect from '../../../components/crm/workshop/WorkshopClientSelect';
 import { PERMISSIONS, hasPermission } from '../../../utils/adminPermissions';
 import toast from 'react-hot-toast';
 import { ARGENTINA_TIMEZONE } from '../../../utils/financePresentation';
@@ -172,7 +173,6 @@ function ReclamosContent() {
     const [newNote, setNewNote] = useState('');
 
     const [users, setUsers] = useState([]);
-    const [clients, setClients] = useState([]);
 
     const getUserDisplayName = (account, fallback = 'Sin asignar') => {
         if (!account) return fallback;
@@ -204,11 +204,6 @@ function ReclamosContent() {
             fetch('/api/admin/users', { headers: { 'Authorization': `Bearer ${token}` } })
                 .then(res => res.json())
                 .then(data => setUsers(Array.isArray(data) ? data : []))
-                .catch(err => console.error(err));
-            
-            fetch('/api/admin/clients', { headers: { 'Authorization': `Bearer ${token}` } })
-                .then(res => res.json())
-                .then(data => setClients(Array.isArray(data) ? data : []))
                 .catch(err => console.error(err));
         }
     }, [token]);
@@ -517,12 +512,18 @@ function ReclamosContent() {
                             </div>
                             <div className="grid grid-cols-2 gap-4">
                                 <div>
-                                    <label className="block text-xs font-bold uppercase tracking-wider text-crm-fg-muted mb-1.5">Cliente</label>
-                                    <select className="w-full h-11 rounded-xl border border-crm-border bg-crm-bg px-4 text-sm text-crm-fg outline-none focus:border-crm-red"
-                                        value={newReclamo.client} onChange={e => setNewReclamo({...newReclamo, client: e.target.value})}>
-                                        <option value="">Ninguno</option>
-                                        {clients.map(c => <option key={c._id} value={c._id}>{c.fullName || c.firstName + ' ' + c.lastName}</option>)}
-                                    </select>
+                                    <label htmlFor="reclamo-cliente" className="block text-xs font-bold uppercase tracking-wider text-crm-fg-muted mb-1.5">Cliente</label>
+                                    {hasPermission(user, PERMISSIONS.CLIENTES_READ) ? (
+                                        <ClientSelect
+                                            id="reclamo-cliente"
+                                            token={token}
+                                            value={newReclamo.client}
+                                            onChange={client => setNewReclamo(current => ({ ...current, client }))}
+                                            placeholder="Buscar cliente…"
+                                        />
+                                    ) : (
+                                        <p className="text-xs text-crm-fg-muted">Vincular un cliente requiere permiso de lectura de Clientes.</p>
+                                    )}
                                 </div>
                                 <div>
                                     <label className="block text-xs font-bold uppercase tracking-wider text-crm-fg-muted mb-1.5">Teléfono</label>
