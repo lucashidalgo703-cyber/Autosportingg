@@ -6,7 +6,9 @@ import Client from '../models/Client.js';
 import Car from '../models/Car.js';
 import { hasPermission, PERMISSIONS } from '../utils/adminPermissions.js';
 import { isMySaleOrReservation } from '../utils/saleOwnership.js';
-import { authorizePortalDocumentSale, portalError } from './buyerPortalService.js';
+import { BuyerPortalDocument } from '../models/BuyerPortal.js';
+import { BUYER_REQUIREMENTS } from '../utils/buyerPortalRequirements.js';
+import { authorizePortalDocumentSale, decryptBuyerPortalBuffer, findOriginTradeInForCar, portalError } from './buyerPortalService.js';
 import { inspectPortalUpload, encryptPortalFile, decryptPortalFile, issuePortalFileAccess, verifyPortalFileAccess } from './buyerPortalFileService.js';
 import { createBuyerDeliveryNotificationIndexes, enqueueBuyerDeliveryNotification, deliverBuyerDeliveryNotification, buyerDeliveryNotificationSummaries } from './buyerDeliveryNotificationService.js';
 
@@ -23,7 +25,8 @@ export const BUYER_DELIVERY_DOCUMENT_TYPES = {
 const dto = doc => ({ id: idOf(doc._id), fileId: idOf(doc._id), type: doc.type, label: BUYER_DELIVERY_DOCUMENT_TYPES[doc.type],
     description: doc.description || '', state: doc.state, isCurrent: doc.isCurrent, version: doc.version, revision: doc.revision,
     mimeType: doc.mimeType, fileName: doc.fileName, byteLength: doc.byteLength, createdAt: doc.createdAt,
-    updatedAt: doc.updatedAt, publishedAt: doc.publishedAt || null, withdrawnAt: doc.withdrawnAt || null });
+    updatedAt: doc.updatedAt, publishedAt: doc.publishedAt || null, withdrawnAt: doc.withdrawnAt || null,
+    inheritedFromPreviousOwner: typeof doc.requestId === 'string' && doc.requestId.startsWith('inherited-tradein-') });
 const canWrite = user => hasPermission(user, PERMISSIONS.GESTORIA_WRITE)
     || hasPermission(user, PERMISSIONS.VENTAS_WRITE) && hasPermission(user, PERMISSIONS.DOCUMENTACION_WRITE);
 async function authorizedSale(user, saleId, write = false) {
@@ -82,10 +85,90 @@ async function assertIndexes() {
         fail('La documentación privada aún no está preparada.', 503);
     }
 }
+function mapTradeInDocToDelivery(sourceDoc) {
+    const reqLabel = BUYER_REQUIREMENTS.find(item => item.key === sourceDoc.requirementKey)?.label || 'Documentación del vehículo';
+    const baseDesc = clean(sourceDoc.description || reqLabel, 380);
+    const taggedDesc = baseDesc.toLowerCase().includes('dueño anterior') ? baseDesc : `${baseDesc} (legajo dueño anterior)`;
+    if (sourceDoc.requirementKey === 'title') {
+        return { type: 'title', description: taggedDesc };
+    }
+    if (sourceDoc.requirementKey === 'registration_cards') {
+        if (sourceDoc.side === 'back') return { type: 'registration_back', description: taggedDesc };
+        return { type: 'registration_front', description: taggedDesc };
+    }
+    return { type: 'other', description: taggedDesc };
+}
+
+async function syncInheritedTradeInDocsForSale(sale, user) {
+    if (!sale?._id || sale.status === 'cancelada' || !sale.clientId || !sale.vehicleId) return;
+    const origin = await findOriginTradeInForCar(idOf(sale.vehicleId));
+    if (!origin || String(origin.originSale._id) === String(sale._id)) return;
+
+    const sourceDocs = await BuyerPortalDocument.find({
+        saleId: origin.originSale._id,
+        tradeInId: origin.originTradeIn._id,
+        isCurrent: true,
+        removedAt: null,
+        status: { $ne: 'correction_requested' }
+    }).select('+encryptedFile').sort({ createdAt: 1, _id: 1 }).lean();
+    if (!sourceDocs.length) return;
+
+    const candidateRequestIds = sourceDocs.map(doc => 'inherited-tradein-' + idOf(doc._id));
+    const existing = await BuyerDeliveryDocument.find({
+        saleId: sale._id,
+        requestId: { $in: candidateRequestIds }
+    }).select('requestId').lean();
+    const existingSet = new Set(existing.map(item => item.requestId));
+
+    const actor = userId(user) || 'system';
+    for (const sourceDoc of sourceDocs) {
+        const requestId = 'inherited-tradein-' + idOf(sourceDoc._id);
+        if (existingSet.has(requestId) || !sourceDoc.encryptedFile?.data) continue;
+        try {
+            const plainBuffer = decryptBuyerPortalBuffer(sourceDoc.encryptedFile, 'buyer-document:' + idOf(sourceDoc._id));
+            const mapped = mapTradeInDocToDelivery(sourceDoc);
+            const newId = new mongoose.Types.ObjectId();
+            const fingerprint = hash(JSON.stringify({
+                type: mapped.type,
+                description: mapped.description,
+                sourceDocumentId: idOf(sourceDoc._id),
+                fileHash: sourceDoc.fileHash || ''
+            }));
+            await BuyerDeliveryDocument.create({
+                _id: newId,
+                saleId: sale._id,
+                clientId: sale.clientId,
+                vehicleId: sale.vehicleId,
+                logicalId: newId,
+                type: mapped.type,
+                description: mapped.description,
+                state: 'draft',
+                isCurrent: true,
+                version: 1,
+                revision: 1,
+                requestId,
+                requestFingerprint: fingerprint,
+                mimeType: sourceDoc.mimeType,
+                fileName: clean(sourceDoc.fileName || 'documento', 180),
+                byteLength: plainBuffer.length,
+                fileHash: sourceDoc.fileHash || hash(plainBuffer),
+                encryptedFile: encryptPortalFile(plainBuffer, 'delivery', idOf(newId)),
+                createdBy: actor,
+                history: [{ action: 'inherited_from_trade_in', at: new Date(), by: actor, revision: 1 }]
+            });
+            existingSet.add(requestId);
+        } catch (error) {
+            if (error?.code === 11000) continue; // Concurrent sync already imported this document
+            console.warn('[buyerDeliveryDocumentService] Could not inherit trade-in document:', idOf(sourceDoc._id), error?.message || error);
+        }
+    }
+}
+
 export async function adminDeliveryDocuments(user, saleId) {
     const sale = await authorizedSale(user, saleId);
     await createBuyerDeliveryIndexes();
     const { recipient } = await recipientFor(sale);
+    await syncInheritedTradeInDocsForSale(sale, user);
     const docs = await BuyerDeliveryDocument.find({ saleId: sale._id, isCurrent: true }).sort({ createdAt: -1, _id: -1 }).lean();
     const notifications = await buyerDeliveryNotificationSummaries(docs.map(doc => doc._id));
     return { recipient, canWrite: canWrite(user), documents: docs.map(doc => ({ ...dto(doc), emailNotification: notifications[idOf(doc._id)] || { status: 'not_needed', retryable: false }, recipientMismatch:

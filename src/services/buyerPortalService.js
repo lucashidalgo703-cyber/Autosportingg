@@ -282,7 +282,7 @@ function escapeRegExpSafe(str) {
     return String(str || '').replace(/[.*+?^$()|[\]\\]/g, '\\$&');
 }
 
-async function findOriginTradeInForCar(carId) {
+export async function findOriginTradeInForCar(carId) {
     if (!validId(String(carId || ''))) return null;
     const directSale = await Sale.findOne({ 'tradeIns.linkedStockCarId': carId }).sort({ createdAt: -1 }).lean();
     if (directSale) {

@@ -87,7 +87,7 @@ function DeliveryDocumentsPanel({ saleId, token }) {
             {!data.documents.length && <p className={styles.muted}>Todavía no hay documentos cargados para este comprador.</p>}
             <div className={styles.list}>{data.documents.map(doc => <article className={styles.card} key={doc.id} data-delivery-document={doc.id}>
                 <div className={styles.heading}><h3>{types[doc.type] || doc.label}</h3><span className={styles.badge}>{states[doc.state] || 'En preparación'}</span></div>
-                <p className={styles.muted}>Cargado: {portalDate(doc.createdAt)} · Versión {doc.version}</p>{doc.description && <p>{doc.description}</p>}
+                <p className={styles.muted}>Cargado: {portalDate(doc.createdAt)} · Versión {doc.version}{doc.inheritedFromPreviousOwner ? ' · Cargado automáticamente desde dueño anterior' : ''}</p>{doc.description && <p>{doc.description}</p>}
                 <PortalEmailNotificationStatus notification={doc.emailNotification} endpoint={'/api/admin/buyer-portal/delivery-documents/' + doc.id + '/notification'} token={token} canRetry={data.canWrite} onChanged={() => { void load().catch(err => setError(err.message)); }}/>
                 {doc.recipientMismatch && <p className={styles.error}>El comprador o el vehículo de esta operación cambió. Cargá el documento para el destinatario actual antes de publicarlo.</p>}
                 <BuyerPortalFileActions key={`${doc.id}:${doc.revision}`} entry={doc} requestAccess={access} requestDownload={download} disabled={Boolean(busy)}/>

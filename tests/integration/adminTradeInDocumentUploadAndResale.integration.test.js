@@ -133,6 +133,37 @@ try {
         const signed = new URL(access.url, 'https://fixture.test').searchParams.get('access');
         const decrypted = await service.readPrivateDocument(uploadedTitleId, signed);
         assert.deepEqual(decrypted.buffer, pdfBytes);
+
+        // 4. En "Documentación para el comprador" de la nueva venta aparecen cargados automáticamente los documentos del dueño anterior
+        const delivery = await import('../../src/services/buyerDeliveryDocumentService.js');
+        const [firstLoad, secondLoad] = await Promise.all([
+            delivery.adminDeliveryDocuments(owner, String(resale._id)),
+            delivery.adminDeliveryDocuments(owner, String(resale._id))
+        ]);
+        const deliveryList = await delivery.adminDeliveryDocuments(owner, String(resale._id));
+        assert.equal(deliveryList.documents.length, 3, JSON.stringify(deliveryList.documents));
+        assert.ok(firstLoad.documents.length <= 3 && secondLoad.documents.length <= 3);
+
+        const inheritedTitle = deliveryList.documents.find(d => d.type === 'title');
+        const inheritedFront = deliveryList.documents.find(d => d.type === 'registration_front');
+        const inheritedBack = deliveryList.documents.find(d => d.type === 'registration_back');
+        assert.ok(inheritedTitle && inheritedFront && inheritedBack);
+        assert.equal(inheritedTitle.state, 'draft');
+        assert.equal(inheritedTitle.inheritedFromPreviousOwner, true);
+        assert.match(inheritedTitle.description, /dueño anterior/i);
+
+        // Verificar que el archivo re-cifrado en Documentación para el comprador se abre y descifra idéntico al original
+        const delAccess = await delivery.deliveryDocumentAccess(inheritedTitle.id, { adminUser: owner });
+        const delToken = new URL(delAccess.url, 'https://fixture.test').searchParams.get('access');
+        const delRead = await delivery.readDeliveryPortalFile(inheritedTitle.id, delToken);
+        assert.deepEqual(delRead.buffer, pdfBytes);
+
+        // Y se puede publicar al nuevo comprador sin errores
+        const published = await delivery.publishDeliveryDocument(owner, inheritedTitle.id, {
+            revision: inheritedTitle.revision,
+            confirmationKey: deliveryList.recipient.confirmationKey
+        });
+        assert.equal(published.entry.state, 'published');
     });
 
     console.log(`PASS: ${passed} admin trade-in upload & resale document carry-over scenarios.`);
