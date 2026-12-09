@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { useFinanceRecurrences } from '../../../../hooks/useFinanceRecurrences';
 import CrmBadge from '../../ui/CrmBadge';
 import ConfirmModal from '../../ui/ConfirmModal';
+import { isExpenseAccount } from '../../../../utils/expenseAccounts';
 
 function RecurrenceModal({ isOpen, onClose, onSubmit, isSubmitting, accounts = [], initialData = null }) {
     const [name, setName] = useState('');
@@ -41,6 +42,7 @@ function RecurrenceModal({ isOpen, onClose, onSubmit, isSubmitting, accounts = [
         if (!name.trim() || !category.trim()) return toast.error('Nombre y categoría son requeridos');
         if (!amount || Number(amount) <= 0) return toast.error('Monto debe ser mayor a 0');
         if (!accountId) return toast.error('Selecciona una cuenta');
+        if (type === 'Egreso' && !accounts.some(account => String(account._id) === String(accountId) && isExpenseAccount(account, currency))) return toast.error('Seleccioná una cuenta de Autosport o Efectivo');
         if (Number(dayOfMonth) < 1 || Number(dayOfMonth) > 31) return toast.error('Día debe ser entre 1 y 31');
 
         onSubmit({
@@ -54,7 +56,7 @@ function RecurrenceModal({ isOpen, onClose, onSubmit, isSubmitting, accounts = [
 
     if (!isOpen) return null;
 
-    const filteredAccounts = accounts.filter(a => a.currency === currency && a.isActive !== false);
+    const filteredAccounts = accounts.filter(account => account.currency === currency && account.isActive !== false && (type !== 'Egreso' || isExpenseAccount(account, currency)));
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">

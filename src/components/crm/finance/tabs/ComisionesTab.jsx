@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { parseResponseSafe } from '../../../../utils/apiHelper';
+import { isExpenseAccount } from '../../../../utils/expenseAccounts';
 import CrmBadge from '../../ui/CrmBadge';
 import ConfirmModal from '../../ui/ConfirmModal';
 import { Check, Pencil, Trash2 } from 'lucide-react';
@@ -100,7 +101,7 @@ export default function ComisionesTab({ allTransactions = [], openTransactionMod
     };
 
     const handleMarkPaid = async () => {
-        if (!paymentAccount) return toast.error('Debe seleccionar una cuenta origen');
+        if (!accounts.some(account => String(account._id) === String(paymentAccount) && isExpenseAccount(account, confirmingPayment?.currency))) return toast.error('Seleccioná una cuenta de Autosport o Efectivo');
         if (paying) return;
         setPaying(true);
         try {
@@ -280,7 +281,7 @@ export default function ComisionesTab({ allTransactions = [], openTransactionMod
             <p className="text-[11px] font-bold text-crm-fg-muted uppercase tracking-wider mt-4">Las comisiones manuales y ajustes se gestionan desde el módulo nativo de Liquidaciones.</p>
 
             {confirmingPayment && (() => {
-                const compatibleAccounts = accounts.filter(a => a.isActive !== false && a.currency === confirmingPayment.currency);
+                const compatibleAccounts = accounts.filter(account => isExpenseAccount(account, confirmingPayment.currency));
                 return (
                     <ConfirmModal
                         isOpen={!!confirmingPayment}

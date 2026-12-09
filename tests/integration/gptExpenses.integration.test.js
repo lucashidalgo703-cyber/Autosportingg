@@ -7,6 +7,11 @@ import { bootIsolatedReplica } from './isolatedReplicaHarness.js';
 const env = await bootIsolatedReplica({ listen: false });
 const { seedMobileCrm } = await import('../fixtures/mobileCrmFixtures.js');
 const fixture = await seedMobileCrm(env.models);
+    // Expenses use the same canonical funding accounts as production.
+    for (const [i, name] of ['EFECTIVO', 'AUTOSPORT SRL', 'AUTOSPORTING', 'EFECTIVO USD'].entries()) {
+        fixture.accounts[i].name = name;
+        await fixture.accounts[i].save();
+    }
 const { createGptExpenseRouter } = await import('../../src/routes/gptExpenseRoutes.js');
 const { createGptExpenseIndexes } = await import('../../src/services/gptExpenseService.js');
 await createGptExpenseIndexes();
@@ -102,7 +107,7 @@ try {
             paymentMethod: 'transferencia', category: 'Gastos Varios' });
         assertStatus(created, 201);
         assert.deepEqual(created.json.missingFields.map((m) => m.field), ['accountId']);
-        assert.equal(created.json.nextQuestion.candidates.length, 2);
+        assert.equal(created.json.nextQuestion.candidates.length, 3);
         const edited = await call('PATCH', `/expenses/drafts/${created.json.draftId}`, { version: created.json.version,
             expense: { accountId: String(fixture.accounts[1]._id), amount: 12500 } });
         assertStatus(edited, 200); assert.equal(edited.json.readyToConfirm, true);

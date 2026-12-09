@@ -12,6 +12,7 @@ import { ExpenseError, assertExpensePermission } from './expenseCreationService.
 import { applyLinkedExpenseTreasury, reverseLinkedExpenseTreasury } from './linkedExpenseTreasuryService.js';
 import { logAudit } from '../utils/auditLogger.js';
 import { normalizeReceiptImageInput, persistReceiptImage } from '../utils/receiptStorage.js';
+import { isExpenseAccount } from '../utils/expenseAccounts.js';
 
 export const isManagedLinkedExpense = tx => tx?.module === 'crm_v2' && /^(crm|gpt)-expense:/.test(tx.idempotencyKey || '');
 const idOf = value => String(value?._id || value || '');
@@ -65,7 +66,7 @@ function normalizePatch(patch) {
     if (normalized.status && !['activo', 'pendiente', 'anulado'].includes(normalized.status)) fail('El estado del gasto no es válido.');
     if (normalized.currency && !['ARS', 'USD'].includes(normalized.currency)) fail('La moneda debe ser ARS o USD.');
     for (const field of ['concept', 'category']) if (normalized[field] !== undefined && !normalized[field]) fail(`El campo ${field} es obligatorio.`);
-    if (normalized.accountUnassigned === true && normalized.accountId) fail('Elegí una cuenta o dejala pendiente de asignar.');
+    if (normalized.accountUnassigned === true) fail('Seleccioná Autosport o Efectivo como cuenta de origen del gasto.');
     return normalized;
 }
 
@@ -110,13 +111,15 @@ async function changeInTransaction(id, patch, user, req, session) {
     for (const [field, model] of [['saleId', Sale], ['reservationId', Reservation], ['clientId', Client], ['installmentId', Installment]]) {
         if (tx[field] && !await model.exists({ _id: tx[field] }).session(session)) fail(`El vínculo ${field} ya no está disponible.`, 409);
     }
-    if (original.currency !== tx.currency && tx.accountAssignmentStatus !== 'pending' && !patch.accountId) fail('Para cambiar moneda, elegí una cuenta de la moneda correcta o dejala pendiente de asignar.', 409);
+    if (original.currency !== tx.currency && !patch.accountId) fail('Para cambiar moneda, elegí Autosport o Efectivo en la moneda correcta.', 409);
     const oldAccount = original.accountId ? await Account.findById(original.accountId).session(session) : null;
     const account = tx.accountId ? await Account.findById(tx.accountId).session(session) : null;
     if (accountWasDebited(original) && !oldAccount) fail('La cuenta debitada ya no está disponible. Pedí su revisión antes de modificar el gasto.', 409);
-    if (tx.accountAssignmentStatus === 'pending') {
-        if (tx.accountId) fail('El gasto pendiente de asignación no puede tener una cuenta debitada.', 409);
-    } else {
+    if (tx.status !== 'anulado') {
+        if (!isExpenseAccount(account, tx.currency)) fail('Seleccioná Autosport o Efectivo en la moneda del gasto.', 409);
+        tx.accountAssignmentStatus = 'assigned';
+    }
+    if (tx.accountAssignmentStatus !== 'pending') {
         if (!account || account.currency !== tx.currency) fail('La cuenta del movimiento no coincide con la moneda. Revisá sus datos.', 409);
         if (tx.status !== 'anulado' && account.isActive === false) fail('La cuenta elegida ya no está activa.', 409);
     }

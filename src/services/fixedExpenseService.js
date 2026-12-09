@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import FixedExpense from '../models/FixedExpense.js';
 import Account from '../models/Account.js';
 import Transaction from '../models/Transaction.js';
+import { isExpenseAccount } from '../utils/expenseAccounts.js';
 import { applyLinkedExpenseTreasury, reverseLinkedExpenseTreasury } from './linkedExpenseTreasuryService.js';
 
 export function getMonthPeriod(date = new Date()) {
@@ -137,6 +138,7 @@ async function validateAccount(accountId, currency, session) {
     const account = await query;
     if (!account || account.isActive === false) throw new Error('La cuenta no existe o está desactivada');
     if (account.currency !== currency) throw new Error('La cuenta debe tener la misma moneda que el gasto');
+    if (!isExpenseAccount(account)) throw new Error('Los gastos deben pagarse desde Autosport o Efectivo');
     return account;
 }
 
@@ -221,11 +223,13 @@ export async function updateFixedExpenseMonthlyInstance(ruleId, periodStr, updat
             }
         }
         if (updates.status !== undefined && nextStatus === 'pagado' && instance.status !== 'pagado') {
-            const account = updates.registerMovement ? await validateAccount(updates.accountId, instance.currency, session) : null;
+            // A paid expense always has one real account debit, even when an old
+            // client sends registerMovement=false or omits the field.
+            const account = await validateAccount(updates.accountId || rule.defaultAccountId, instance.currency, session);
             instance.paidAt = paidAt || new Date();
             instance.paidAmount = instance.amount;
             instance.paymentMethod = updates.paymentMethod || 'efectivo';
-            instance.accountId = account?._id;
+            instance.accountId = account._id;
             if (account) {
                 const description = 'Gasto Fijo: ' + instance.name + ' (' + period + ')';
                 const transaction = new Transaction({

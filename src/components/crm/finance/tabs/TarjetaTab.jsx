@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { CreditCard, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useFinanceCardExpenses } from '../../../../hooks/useFinanceCardExpenses';
+import { isExpenseAccount } from '../../../../utils/expenseAccounts';
 
 function CardExpenseModal({ isOpen, onClose, onSubmit, accounts = [], isSubmitting }) {
     const [amount, setAmount] = useState('');
@@ -23,7 +24,7 @@ function CardExpenseModal({ isOpen, onClose, onSubmit, accounts = [], isSubmitti
     const handleSubmit = (e) => {
         e.preventDefault();
         if (!amount || Number(amount) <= 0) return toast.error('El monto debe ser mayor a 0');
-        if (!accountId) return toast.error('Debe seleccionar una cuenta');
+        if (!accounts.some(account => String(account._id) === accountId && isExpenseAccount(account, currency))) return toast.error('Seleccioná una cuenta de Autosport o Efectivo');
 
         onSubmit({
             amount: Number(amount),
@@ -36,7 +37,7 @@ function CardExpenseModal({ isOpen, onClose, onSubmit, accounts = [], isSubmitti
 
     if (!isOpen) return null;
 
-    const filteredAccounts = accounts.filter(a => a.currency === currency && a.isActive !== false);
+    const filteredAccounts = accounts.filter(account => isExpenseAccount(account, currency));
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
