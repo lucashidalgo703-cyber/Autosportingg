@@ -52,6 +52,7 @@ export function createAdminBuyerPortalRouter({ authenticate }) {
     router.delete('/sales/:id', endpoint(req => portal.revokePortal(req.user, req.params.id)));
     router.patch('/sales/:id/tracking', endpoint(req => portal.updatePortalTracking(req.user, req.params.id, req.body)));
     router.get('/documents', endpoint(req => portal.adminDocuments(req.user, req.query)));
+    router.post('/documents', uploaded(req => portal.uploadAdminTradeInDocument(req.user, req.body, req.file)));
     router.patch('/documents/:id', endpoint(req => portal.reviewBuyerDocument(req.user, req.params.id, req.body)));
     router.post('/documents/:id/access', endpoint(req => portal.documentAccess(req.params.id, null, req.user)));
     router.get('/documents/:id/notification', endpoint(req => getBuyerDocumentNotification(req.user, req.params.id)));

@@ -591,7 +591,7 @@ export default function GestoriaPage() {
             {documentsSaleId && <div className="fixed inset-0 z-[120] overflow-y-auto bg-black/85 p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="gestoria-documents-title" data-gestoria-buyer-documents>
                 <div className="mx-auto w-full max-w-4xl space-y-3 rounded-2xl border border-solid border-crm-border bg-crm-surface p-3 sm:p-5">
                     <div className="flex items-center justify-between gap-3"><h2 id="gestoria-documents-title" className="text-lg font-bold text-crm-fg">Documentación del cliente</h2><button type="button" autoFocus onClick={() => setDocumentsSaleId('')} aria-label="Cerrar documentación del cliente" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-solid border-crm-border text-crm-fg"><X size={20}/></button></div>
-                    <BuyerDocumentsPanel key={documentsSaleId} saleId={documentsSaleId} initiallyOpen readOnly title="Archivos del vehículo recibido"/>
+                    <BuyerDocumentsPanel key={documentsSaleId} saleId={documentsSaleId} initiallyOpen readOnly allowUpload title="Archivos del vehículo recibido"/>
                 </div>
             </div>}
             {deliverySaleId && <div className="fixed inset-0 z-[120] overflow-y-auto bg-black/85 p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="gestoria-delivery-documents-title" data-gestoria-delivery-documents>

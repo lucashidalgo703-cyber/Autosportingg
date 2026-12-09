@@ -73,7 +73,7 @@ export default function OperationalExpedientePage() {
                 <p className="text-xs text-crm-fg-muted">El estado del trámite y su aviso al comprador se actualizan desde Gestoría. La documentación se publica con su acción correspondiente.</p>
             </form>
             <BuyerPortalAccessPanel saleId={sale._id}/>
-            <BuyerDocumentsPanel saleId={sale._id} initiallyOpen readOnly title="Archivos del vehículo recibido"/>
+            <BuyerDocumentsPanel saleId={sale._id} initiallyOpen readOnly allowUpload title="Archivos del vehículo recibido"/>
             <BuyerDeliveryDocumentsPanel saleId={sale._id}/>
         </>}
     </main></PermissionGuard>;

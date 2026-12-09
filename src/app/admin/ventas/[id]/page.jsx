@@ -14,6 +14,7 @@ import SaleFinancePanel from '../../../../components/crm/sales/detail/SaleFinanc
 import SaleInstallmentsPanel from '../../../../components/crm/sales/detail/SaleInstallmentsPanel';
 import BuyerPortalPanel from '../../../../components/buyer-portal/BuyerPortalPanel';
 import BuyerDeliveryDocumentsPanel from '../../../../components/buyer-portal/BuyerDeliveryDocumentsPanel';
+import BuyerDocumentsPanel from '../../../../components/buyer-portal/BuyerDocumentsPanel';
 import BuyerPaymentProofsPanel from '../../../../components/buyer-portal/BuyerPaymentProofsPanel';
 
 import SalePostventaPanel from '../../../../components/crm/sales/detail/SalePostventaPanel';
@@ -270,6 +271,15 @@ export default function SaleDetailPage() {
                     <SaleChecklistPanel sale={sale} type="documentation" onSave={handleSave}/>
                     <SaleChecklistPanel sale={sale} type="delivery" onSave={handleSave}/>
                     {selectedSection === 'documents' && <BuyerDeliveryDocumentsPanel saleId={sale._id}/>}
+                    {selectedSection === 'documents' && (sale.vehicleId?._id || sale.vehicleId) && (
+                        <BuyerDocumentsPanel
+                            carId={String(sale.vehicleId?._id || sale.vehicleId)}
+                            initiallyOpen
+                            allowUpload
+                            hideWhenEmpty
+                            title="Documentación del vehículo vendido (legajo conservado)"
+                        />
+                    )}
                 </div>
             </section>
 

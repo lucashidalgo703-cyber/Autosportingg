@@ -69,9 +69,17 @@ async function adminDocumentSale(user, saleId) {
     if (!salesAccess && !hasPermission(user, PERMISSIONS.GESTORIA_READ)) fail('No tenés permiso para consultar esta documentación.', 403);
     const sale = await Sale.findById(saleId).lean();
     if (!sale || user.role === 'ventas' && !isMySaleOrReservation(sale, user)) fail('No encontré la venta.', 404);
-    // Gestoría can consult the legajo of its linked operations. A read-only
-    // document viewer does not grant access to unrelated commercial records.
-    if (!salesAccess && !await Gestoria.exists({ saleId: sale._id })) fail('No encontré documentación de este trámite.', 404);
+    // Gestoría can consult the legajo of its linked operations (including when a
+    // trade-in vehicle received in this sale is later resold in another sale).
+    if (!salesAccess && !await Gestoria.exists({ saleId: sale._id })) {
+        const linkedCarIds = (sale.tradeIns || []).map(item => item.linkedStockCarId).filter(Boolean);
+        const resaleIds = linkedCarIds.length
+            ? await Sale.find({ vehicleId: { $in: linkedCarIds } }).distinct('_id')
+            : [];
+        if (!resaleIds.length || !await Gestoria.exists({ saleId: { $in: resaleIds } })) {
+            fail('No encontré documentación de este trámite.', 404);
+        }
+    }
     return sale;
 }
 async function livePortal(token) {
@@ -262,22 +270,227 @@ function groupsFor(docs, originals, tradeInId) {
     });
 }
 
+const REQUIREMENT_TO_CAR_DOC_FIELD = {
+    title: 'tituloAutomotor',
+    domain_report: 'informeDominio',
+    police_check: 'verificacionPolicial',
+    registration_cards: 'cedulaVerde',
+    municipal_clearance: 'libreDeudaPatentes'
+};
+
+function escapeRegExpSafe(str) {
+    return String(str || '').replace(/[.*+?^$()|[\]\\]/g, '\\$&');
+}
+
+async function findOriginTradeInForCar(carId) {
+    if (!validId(String(carId || ''))) return null;
+    const directSale = await Sale.findOne({ 'tradeIns.linkedStockCarId': carId }).sort({ createdAt: -1 }).lean();
+    if (directSale) {
+        const matched = (directSale.tradeIns || []).find(item => idOf(item.linkedStockCarId) === String(carId));
+        if (matched) return { originSale: directSale, originTradeIn: matched };
+    }
+    const car = await Car.findById(carId).select('plateOrVin').lean();
+    const plate = clean(car?.plateOrVin || '', 30);
+    if (!plate || /^(s\/d|sin patente|n\/a|-)$/i.test(plate)) return null;
+    const plateSale = await Sale.findOne({ 'tradeIns.plate': new RegExp('^' + escapeRegExpSafe(plate) + '$', 'i') }).sort({ createdAt: -1 }).lean();
+    if (!plateSale) return null;
+    const matched = (plateSale.tradeIns || []).find(item => clean(item.plate || '', 30).toLowerCase() === plate.toLowerCase());
+    return matched ? { originSale: plateSale, originTradeIn: matched } : null;
+}
+
 export async function adminDocuments(user, query) {
     let saleId = query.saleId, tradeInId = query.tradeInId;
+    let isInheritedFromTradeIn = false;
+
     if (query.carId) {
-        if (!validId(query.carId) || !hasPermission(user, PERMISSIONS.STOCK_READ)) fail('No tenés acceso a esta unidad.', 403);
-        const sale = await Sale.findOne({ 'tradeIns.linkedStockCarId': query.carId }).lean();
-        if (!sale) return { groups: [], requirements: BUYER_REQUIREMENTS, vehicles: [] };
-        saleId = String(sale._id);
-        tradeInId = String(sale.tradeIns.find(item => idOf(item.linkedStockCarId) === query.carId)._id);
+        const canReadCarDocs = hasPermission(user, PERMISSIONS.STOCK_READ)
+            || hasPermission(user, PERMISSIONS.VENTAS_READ)
+            || hasPermission(user, PERMISSIONS.GESTORIA_READ);
+        if (!validId(query.carId) || !canReadCarDocs) fail('No tenés acceso a esta unidad.', 403);
+        const origin = await findOriginTradeInForCar(query.carId);
+        if (!origin) return { groups: [], requirements: BUYER_REQUIREMENTS, vehicles: [], isInheritedFromTradeIn: false };
+        saleId = String(origin.originSale._id);
+        tradeInId = String(origin.originTradeIn._id);
+        isInheritedFromTradeIn = true;
     }
+
     const sale = await adminDocumentSale(user, saleId);
-    const selected = tradeInId ? tradeInFor(sale, tradeInId) : sale.tradeIns?.[0];
-    if (!selected) return { saleId, groups: [], requirements: BUYER_REQUIREMENTS, vehicles: [] };
     const data = await portalData(sale, { mode: 'with_trade_in' });
-    const vehicles = data.tradeIns.map(item => ({ ...item, groups: undefined, saleId, tradeInId: item.id }));
-    const vehicle = data.tradeIns.find(item => item.id === String(selected._id));
-    return { saleId, tradeInId: String(selected._id), carId: vehicle.carId, vehicle, vehicles, groups: vehicle.groups, requirements: BUYER_REQUIREMENTS };
+    const vehicles = data.tradeIns.map(item => ({
+        ...item,
+        groups: undefined,
+        saleId: String(sale._id),
+        tradeInId: item.id,
+        isInheritedFromTradeIn
+    }));
+
+    // Si esta venta vendió un vehículo que ingresó antes por permuta, también exponemos su legajo conservado
+    let inheritedData = null;
+    if (!query.carId && sale.vehicleId) {
+        const origin = await findOriginTradeInForCar(idOf(sale.vehicleId));
+        if (origin && String(origin.originSale._id) !== String(sale._id)) {
+            const originPortal = await portalData(origin.originSale, { mode: 'with_trade_in' });
+            const originVeh = originPortal.tradeIns.find(item => item.id === String(origin.originTradeIn._id));
+            if (originVeh) {
+                inheritedData = {
+                    saleId: String(origin.originSale._id),
+                    tradeInId: originVeh.id,
+                    carId: originVeh.carId || idOf(sale.vehicleId),
+                    vehicle: { ...originVeh, groups: undefined, saleId: String(origin.originSale._id), tradeInId: originVeh.id, isInheritedFromTradeIn: true },
+                    groups: originVeh.groups
+                };
+                vehicles.push(inheritedData.vehicle);
+            }
+        }
+    }
+
+    const selected = tradeInId ? (sale.tradeIns || []).find(item => idOf(item._id) === String(tradeInId)) : sale.tradeIns?.[0];
+    if (selected) {
+        const vehicle = data.tradeIns.find(item => item.id === String(selected._id));
+        return {
+            saleId: String(sale._id),
+            tradeInId: String(selected._id),
+            carId: vehicle.carId || (query.carId ? String(query.carId) : null),
+            vehicle: { ...vehicle, isInheritedFromTradeIn },
+            vehicles,
+            groups: vehicle.groups,
+            requirements: BUYER_REQUIREMENTS,
+            isInheritedFromTradeIn
+        };
+    }
+
+    if (inheritedData) {
+        return {
+            saleId: inheritedData.saleId,
+            tradeInId: inheritedData.tradeInId,
+            carId: inheritedData.carId,
+            vehicle: inheritedData.vehicle,
+            vehicles,
+            groups: inheritedData.groups,
+            requirements: BUYER_REQUIREMENTS,
+            isInheritedFromTradeIn: true
+        };
+    }
+
+    return { saleId: String(sale._id), groups: [], requirements: BUYER_REQUIREMENTS, vehicles: [], isInheritedFromTradeIn: false };
+}
+
+function canAdminUploadTradeInDoc(user) {
+    return hasPermission(user, PERMISSIONS.GESTORIA_WRITE)
+        || (hasPermission(user, PERMISSIONS.VENTAS_WRITE)
+            && (hasPermission(user, PERMISSIONS.DOCUMENTACION_WRITE) || hasPermission(user, PERMISSIONS.STOCK_WRITE)));
+}
+
+export async function uploadAdminTradeInDocument(user, input = {}, file) {
+    if (!canAdminUploadTradeInDoc(user)) {
+        fail('No tenés permiso para cargar documentación de vehículos recibidos.', 403);
+    }
+    const saleId = String(input.saleId || '').trim();
+    const tradeInId = String(input.tradeInId || '').trim();
+    const sale = await adminDocumentSale(user, saleId);
+    if (sale.status === 'cancelada') fail('No se puede cargar documentación en una operación cancelada.', 409);
+    const tradeIn = tradeInFor(sale, tradeInId);
+
+    const reqItem = requirement(input.requirementKey);
+    if (!reqItem) fail('Requisito de documentación inválido.');
+    if (!file?.buffer?.length || file.buffer.length > 3 * 1024 * 1024) fail('Cada archivo admite hasta 3 MB.', 413);
+
+    const mimeType = fileType(file.buffer);
+    const requestId = /^[a-zA-Z0-9_-]{8,128}$/.test(input.requestId || '')
+        ? input.requestId
+        : `adm-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+
+    let side = ['front', 'back', 'page', 'other'].includes(input.side) ? input.side : (mimeType === 'application/pdf' ? 'other' : 'page');
+    if (reqItem.key === 'registration_cards' && mimeType !== 'application/pdf' && !['front', 'back'].includes(side)) {
+        side = 'front';
+    }
+
+    let issuedAt;
+    if (input.issuedAt) {
+        const value = String(input.issuedAt).trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value + 'T15:00:00Z'))
+            || new Date(value + 'T15:00:00Z').toISOString().slice(0, 10) !== value
+            || value > new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date())) {
+            fail('Ingresá una fecha de emisión válida, hasta hoy.');
+        }
+        issuedAt = new Date(value + 'T15:00:00Z');
+    }
+
+    await storageReady();
+    const fileHash = crypto.createHash('sha256').update(file.buffer).digest('hex');
+
+    const previousRequest = await BuyerPortalDocument.findOne({ saleId: sale._id, requestId }).lean();
+    if (previousRequest && !previousRequest.removedAt) {
+        return { entry: entryDto(previousRequest), duplicate: true };
+    }
+
+    // Calcular siguiente slot libre para este requisito
+    const existingCurrent = await BuyerPortalDocument.find({
+        saleId: sale._id,
+        tradeInId: tradeIn._id,
+        requirementKey: reqItem.key,
+        isCurrent: true,
+        removedAt: null
+    }).select('slot side').lean();
+    const usedSlots = new Set(existingCurrent.map(item => item.slot));
+
+    let slot = typeof input.slot === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(input.slot.trim()) ? input.slot.trim() : '';
+    if (!slot || usedSlots.has(slot)) {
+        if (reqItem.key === 'registration_cards') {
+            const suffix = mimeType === 'application/pdf' && side === 'other' ? 'complete' : side;
+            let idx = 1;
+            while (usedSlots.has(`cedula-${idx}-${suffix}`)) idx += 1;
+            slot = `cedula-${idx}-${suffix}`;
+        } else {
+            let idx = 1;
+            while (usedSlots.has(`${reqItem.key}-page-${idx}`)) idx += 1;
+            slot = `${reqItem.key}-page-${idx}`;
+        }
+    }
+
+    const slotNumber = slot.match(/(?:^|-)(\d+)(?:-(?:front|back|complete))?$/)?.[1] || '1';
+    const automaticDescription = mimeType === 'application/pdf'
+        ? `${reqItem.label} · PDF completo`
+        : reqItem.key === 'registration_cards'
+            ? `Cédula ${slotNumber} · ${side === 'back' ? 'Dorso' : 'Frente'}`
+            : `${reqItem.label} · Página ${slotNumber}`;
+    const description = clean(input.description, 180) || automaticDescription;
+
+    const actorId = String(user.id || user._id || user.email || 'agency');
+    const id = new mongoose.Types.ObjectId();
+
+    const doc = await BuyerPortalDocument.create({
+        _id: id,
+        saleId: sale._id,
+        tradeInId: tradeIn._id,
+        requirementKey: reqItem.key,
+        slot,
+        description,
+        side,
+        issuedAt,
+        fileName: clean(file.originalname?.replace(/[\r\n/\\"<>]/g, '_'), 180) || 'documento',
+        mimeType,
+        byteLength: file.buffer.length,
+        fileHash,
+        encryptedFile: encrypt(file.buffer, fileContext(id)),
+        requestId,
+        version: 1,
+        isCurrent: true,
+        status: 'received',
+        origin: 'agency',
+        history: [{ status: 'received', at: new Date(), by: actorId }]
+    });
+
+    // Reflejar también en la ficha de Stock del vehículo recibido (si está vinculado)
+    const carDocField = REQUIREMENT_TO_CAR_DOC_FIELD[reqItem.key];
+    if (tradeIn.linkedStockCarId && carDocField) {
+        await Car.updateOne(
+            { _id: tradeIn.linkedStockCarId, [`documentation.${carDocField}`]: { $in: [null, undefined, 'pendiente'] } },
+            { $set: { [`documentation.${carDocField}`]: 'recibido' } }
+        ).catch(() => {});
+    }
+
+    return { entry: entryDto(doc.toObject()), duplicate: false };
 }
 export async function reviewBuyerDocument(user, id, input) {
     if (!validId(id)) fail('No encontré el archivo.', 404);
