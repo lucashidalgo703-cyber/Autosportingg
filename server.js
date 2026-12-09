@@ -17454,8 +17454,8 @@ app.delete('/api/admin/my-space/assets/:id', authenticateToken, async (req, res)
 // --- RECLAMOS (COMPLAINTS) ROUTES ---
 const complaintSaleFields = 'clientId vehicleId saleDate operationNumber';
 const complaintSaleDetails = [
-    { path: 'clientId', select: 'fullName firstName lastName' },
-    { path: 'vehicleId', select: 'brand name model plateOrVin' }
+    { path: 'clientId', select: 'fullName firstName lastName phone' },
+    { path: 'vehicleId', select: 'brand name model year plateOrVin' }
 ];
 const complaintSalePopulation = user => ({
     path: 'saleId',
@@ -17478,7 +17478,11 @@ app.get('/api/admin/reclamos/ventas', authenticateToken, requirePermission(PERMI
     try {
         await connectDB();
         const term = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+        const clientIdParam = typeof req.query.clientId === 'string' ? req.query.clientId.trim() : '';
         const filter = complaintSaleFilter(req.user);
+        if (clientIdParam && /^[a-f\d]{24}$/i.test(clientIdParam)) {
+            filter.clientId = clientIdParam;
+        }
         if (term) {
             const regex = new RegExp(escapeRegex(term), 'i');
             const [clientIds, carIds] = await Promise.all([

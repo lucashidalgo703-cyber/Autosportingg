@@ -48,16 +48,27 @@ function saleLabel(sale) {
     ].filter(Boolean).join(' · ') || sale._id;
 }
 
-function SalePicker({ token, sale, onChange }) {
+function buildSaleReference(sale) {
+    if (!sale) return '';
+    const car = sale.vehicleId;
+    const vehicle = [car?.brand, car?.name || car?.model, car?.year].filter(Boolean).join(' ').trim();
+    return [car?.plateOrVin, vehicle, sale.operationNumber].filter(Boolean).join(' · ');
+}
+
+function SalePicker({ token, sale, onChange, clientId = '' }) {
     const [query, setQuery] = useState('');
     const [sales, setSales] = useState([]);
     const [status, setStatus] = useState('Cargando ventas…');
 
     useEffect(() => {
+        if (!token) return;
         const controller = new AbortController();
         const timeout = setTimeout(async () => {
             try {
-                const response = await fetch(`/api/admin/reclamos/ventas?q=${encodeURIComponent(query)}`, {
+                const qs = new URLSearchParams();
+                if (query.trim()) qs.set('q', query.trim());
+                else if (clientId) qs.set('clientId', clientId);
+                const response = await fetch(`/api/admin/reclamos/ventas?${qs.toString()}`, {
                     headers: { Authorization: `Bearer ${token}` },
                     signal: controller.signal
                 });
@@ -65,7 +76,7 @@ function SalePicker({ token, sale, onChange }) {
                 const results = await response.json();
                 if (controller.signal.aborted) return;
                 setSales(results);
-                setStatus(results.length ? '' : 'No se encontraron ventas.');
+                setStatus(results.length ? '' : (clientId && !query.trim() ? 'El cliente no tiene ventas vinculadas.' : 'No se encontraron ventas.'));
             } catch (error) {
                 if (!controller.signal.aborted) setStatus(error.message);
             }
@@ -74,7 +85,7 @@ function SalePicker({ token, sale, onChange }) {
             clearTimeout(timeout);
             controller.abort();
         };
-    }, [query, token]);
+    }, [query, token, clientId]);
 
     return (
         <div className="col-span-2 space-y-2">
@@ -170,6 +181,75 @@ function ReclamosContent() {
     const [referenceUpdate, setReferenceUpdate] = useState('');
     const [newSale, setNewSale] = useState(null);
     const [saleUpdate, setSaleUpdate] = useState(null);
+
+    const handleSelectCreateClient = async (clientId, clientObj) => {
+        if (!clientId) {
+            setNewReclamo(current => ({ ...current, client: '', phone: '', reference: '' }));
+            setNewSale(null);
+            return;
+        }
+
+        const immediatePhone = clientObj?.phone ? String(clientObj.phone).trim() : '';
+        setNewReclamo(current => ({
+            ...current,
+            client: clientId,
+            phone: immediatePhone || current.phone
+        }));
+
+        if (!token) return;
+
+        // Completar teléfono si no vino en el resultado de búsqueda
+        if (!immediatePhone) {
+            fetch(`/api/admin/clients/${clientId}`, { headers: { Authorization: `Bearer ${token}` } })
+                .then(res => (res.ok ? res.json() : null))
+                .then(data => {
+                    const phone = data?.phone ? String(data.phone).trim() : '';
+                    if (phone) {
+                        setNewReclamo(current => (current.client === clientId ? { ...current, phone } : current));
+                    }
+                })
+                .catch(() => {});
+        }
+
+        // Buscar ventas del cliente para vincular automáticamente la más reciente y su patente/referencia
+        try {
+            const res = await fetch(`/api/admin/reclamos/ventas?clientId=${encodeURIComponent(clientId)}`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (!res.ok) return;
+            const clientSales = await res.json();
+            if (!Array.isArray(clientSales) || clientSales.length === 0) {
+                setNewSale(null);
+                return;
+            }
+            const latestSale = clientSales[0];
+            const autoRef = buildSaleReference(latestSale);
+            const saleClientPhone = latestSale?.clientId?.phone ? String(latestSale.clientId.phone).trim() : '';
+            setNewSale(latestSale);
+            setNewReclamo(current => {
+                if (current.client !== clientId) return current;
+                return {
+                    ...current,
+                    phone: current.phone || saleClientPhone,
+                    reference: autoRef || current.reference
+                };
+            });
+        } catch {
+            // Si falla la carga de ventas, el usuario puede elegirla manualmente en SalePicker
+        }
+    };
+
+    const handleSelectCreateSale = (sale) => {
+        setNewSale(sale);
+        if (!sale) return;
+        const autoRef = buildSaleReference(sale);
+        const saleClientPhone = sale?.clientId?.phone ? String(sale.clientId.phone).trim() : '';
+        setNewReclamo(current => ({
+            ...current,
+            phone: current.phone || saleClientPhone,
+            reference: autoRef || current.reference
+        }));
+    };
     const [newNote, setNewNote] = useState('');
 
     const [users, setUsers] = useState([]);
@@ -518,7 +598,7 @@ function ReclamosContent() {
                                             id="reclamo-cliente"
                                             token={token}
                                             value={newReclamo.client}
-                                            onChange={client => setNewReclamo(current => ({ ...current, client }))}
+                                            onChange={handleSelectCreateClient}
                                             placeholder="Buscar cliente…"
                                         />
                                     ) : (
@@ -577,7 +657,7 @@ function ReclamosContent() {
                                     </select>
                                 </div>
                             </div>
-                            <SalePicker token={token} sale={newSale} onChange={setNewSale} />
+                            <SalePicker token={token} sale={newSale} clientId={newReclamo.client} onChange={handleSelectCreateSale} />
                             <div className="pt-4 flex justify-end gap-3">
                                 <button type="button" onClick={closeCreate} className="px-4 py-2 text-sm font-bold text-crm-fg-muted hover:text-crm-fg">Cancelar</button>
                                 <button type="submit" className="rounded-xl bg-crm-red-gradient px-6 py-2 text-sm font-black text-white shadow-sm">Crear Reclamo</button>

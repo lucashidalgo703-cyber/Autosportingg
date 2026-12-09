@@ -169,7 +169,7 @@ export default function WorkshopClientSelect({
     const handleSelectClient = (client) => {
         const name = client.fullName || `${client.firstName || ''} ${client.lastName || ''}`.trim() || 'Cliente';
         setSelectedLabel(name);
-        onChange(client._id || client.id);
+        onChange(client._id || client.id, client);
         setSearch('');
         setIsOpen(false);
         setActiveIndex(-1);
@@ -177,7 +177,7 @@ export default function WorkshopClientSelect({
 
     const handleClear = () => {
         setSelectedLabel('');
-        onChange('');
+        onChange('', null);
         setSearch('');
         setClients([]);
         setIsOpen(false);
@@ -229,7 +229,8 @@ export default function WorkshopClientSelect({
 
     return (
         <div ref={containerRef} className="relative w-full">
-            <div className="relative">
+            <div className="flex h-11 w-full items-center gap-2 rounded-xl border border-crm-border bg-crm-bg px-3 focus-within:border-crm-red transition-colors">
+                <Search className="shrink-0 text-crm-fg-muted pointer-events-none" size={14} />
                 <input
                     type="text"
                     id={id}
@@ -245,16 +246,14 @@ export default function WorkshopClientSelect({
                     onFocus={handleFocus}
                     onKeyDown={handleKeyDown}
                     placeholder={selectedLabel ? selectedLabel : placeholder}
-                    className="h-10 w-full rounded-lg border border-crm-border bg-crm-bg px-3 pl-9 pr-8 text-xs font-medium text-crm-fg placeholder-crm-fg-muted focus:border-crm-red focus:outline-none transition-colors"
+                    className="min-w-0 flex-1 bg-transparent text-xs font-medium text-crm-fg placeholder-crm-fg-muted focus:outline-none truncate"
                 />
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-crm-fg-muted pointer-events-none" size={14} />
-
                 {selectedLabel && (
                     <button
                         type="button"
                         onClick={handleClear}
                         aria-label="Limpiar cliente seleccionado"
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-crm-fg-muted hover:text-crm-red transition-colors"
+                        className="shrink-0 rounded-md px-2 py-1 text-[11px] font-bold text-crm-fg-muted hover:bg-crm-surface hover:text-crm-red transition-colors"
                     >
                         Limpiar
                     </button>
@@ -289,7 +288,7 @@ export default function WorkshopClientSelect({
 
                     {!loading && !error && clients.map((client, index) => {
                         const name = client.fullName || `${client.firstName || ''} ${client.lastName || ''}`.trim() || 'Cliente sin nombre';
-                        const extraDetails = client.email || '';
+                        const extraDetails = [client.phone, client.email].filter(Boolean).join(' · ');
 
                         return (
                             <div
