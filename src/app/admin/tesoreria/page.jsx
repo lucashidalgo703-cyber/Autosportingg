@@ -60,8 +60,10 @@ export default function TesoreriaPage() {
             toast.success('Transferencia exitosa');
             await loadDashboard();
             setTransferModalOpen(false);
+            return true;
         } catch (error) {
             toast.error(error.message);
+            return false;
         } finally {
             setIsSubmittingTransfer(false);
         }

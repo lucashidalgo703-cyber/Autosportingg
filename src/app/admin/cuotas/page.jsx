@@ -71,6 +71,7 @@ export default function CuotasPage() {
     const [updatingStatusId, setUpdatingStatusId] = useState(null);
     const [directPayItem, setDirectPayItem] = useState(null);
     const [payingInstallment, setPayingInstallment] = useState(false);
+    const [pendingPayment, setPendingPayment] = useState(null);
     const [editModalItem, setEditModalItem] = useState(null);
     const [monthlyPlanOpen, setMonthlyPlanOpen] = useState(false);
     const [updatingPlanItem, setUpdatingPlanItem] = useState(null);
@@ -244,8 +245,15 @@ export default function CuotasPage() {
         }
     }
 
-    // Manejador de registro de cobro directo
+    const paymentStorageKey = (id) => `cuotas:cobro:${user.id || user._id}:${id}`;
+
     const handlePayClick = (item) => {
+        try {
+            const attempt = JSON.parse(localStorage.getItem(paymentStorageKey(item._id)));
+            setPendingPayment(attempt?.amount ? attempt : null);
+        } catch {
+            setPendingPayment(null);
+        }
         setDirectPayItem(item);
     };
 
@@ -803,6 +811,7 @@ export default function CuotasPage() {
                     isOpen={Boolean(directPayItem)}
                     onClose={() => !payingInstallment && setDirectPayItem(null)}
                     installment={directPayItem}
+                    pendingPayment={pendingPayment}
                     accounts={accounts}
                     isSubmitting={payingInstallment}
                     onPay={async (id, payData) => {
@@ -829,19 +838,49 @@ export default function CuotasPage() {
                                 if (!res.ok) throw new Error(d.message || 'Error al marcar cuota como pagada');
                                 toast.success('Cuota marcada como cobrada');
                             } else {
+                                const storageKey = paymentStorageKey(id);
+                                const saved = JSON.parse(localStorage.getItem(storageKey));
+                                if (saved?.amount && !pendingPayment && (Number(saved.amount) !== Number(payData.amount)
+                                    || saved.accountId !== payData.accountId || saved.paymentMethod !== payData.paymentMethod
+                                    || saved.notes !== payData.notes)) {
+                                    setPendingPayment(saved);
+                                    throw new Error('Hay un cobro esperando confirmación en otra pestaña. Revisá el importe antes de reintentar.');
+                                }
+                                const payment = pendingPayment || (saved?.amount ? saved : {
+                                    ...payData,
+                                    expectedPaidAmount: Number(directPayItem.paidAmount || 0),
+                                    idempotencyKey: payData.idempotencyKey,
+                                    receiptStatus: 'pendiente'
+                                });
+                                if (pendingPayment && saved?.idempotencyKey && saved.idempotencyKey !== payment.idempotencyKey) {
+                                    throw new Error('La cuota tiene otro intento en curso. Volvé a abrirla.');
+                                }
+                                const clearAttempt = () => {
+                                    if (JSON.parse(localStorage.getItem(storageKey))?.idempotencyKey === payment.idempotencyKey) localStorage.removeItem(storageKey);
+                                };
+                                // Persist before dispatch: a lost response can still mean Caja committed.
+                                localStorage.setItem(storageKey, JSON.stringify(payment));
+                                setPendingPayment(payment);
                                 const res = await fetch(`/api/admin/installments/${id}/pay`, {
                                     method: 'POST',
                                     headers: {
                                         'Content-Type': 'application/json',
                                         'Authorization': `Bearer ${token}`
                                     },
-                                    body: JSON.stringify({
-                                        ...payData,
-                                        receiptStatus: 'pendiente'
-                                    })
+                                    body: JSON.stringify(payment)
                                 });
                                 const d = await res.json().catch(() => ({}));
-                                if (!res.ok) throw new Error(d.message || 'Error registrando cobro');
+                                if (!res.ok) {
+                                    if ([400, 404, 409, 422].includes(res.status) && d.message) {
+                                        clearAttempt();
+                                        if (res.status === 409) await fetchMonthlyData();
+                                        setPendingPayment(null);
+                                    }
+                                    throw new Error(d.message || 'Error registrando cobro');
+                                }
+                                if (!d.transaction?._id) throw new Error('Falta la confirmación del cobro. Volvé a intentar.');
+                                clearAttempt();
+                                setPendingPayment(null);
                                 const accName = accounts.find(a => a._id === payData.accountId)?.name || (directPayItem?.currency === "USD" ? "AUTOSPORT SRL USD" : "AUTOSPORT SRL");
                                 toast.success(`Cobro acreditado en ${accName} (comprobante pendiente de subir)`);
                             }

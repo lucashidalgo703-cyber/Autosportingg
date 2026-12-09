@@ -43,7 +43,7 @@ const resolveVehicleInfo = (installment) => {
     };
 };
 
-export default function PayInstallmentModal({ isOpen, onClose, installment, accounts, onPay, isSubmitting }) {
+export default function PayInstallmentModal({ isOpen, onClose, installment, accounts, onPay, isSubmitting, pendingPayment = null }) {
     const [formData, setFormData] = useState({
         accountId: '',
         amount: '',
@@ -78,7 +78,9 @@ export default function PayInstallmentModal({ isOpen, onClose, installment, acco
 
     const compatibleAccounts = (accounts || []).filter(a => a.currency === installment.currency && a.isActive !== false);
     const balance = roundMoney(Math.max(0, Number(installment.amount || 0) - Number(installment.paidAmount || 0)));
-    const selectedAccount = compatibleAccounts.find(a => a._id === formData.accountId) || null;
+    const values = pendingPayment || formData;
+    const fieldsDisabled = busy || Boolean(pendingPayment);
+    const selectedAccount = compatibleAccounts.find(a => a._id === values.accountId) || null;
 
     const clientInfo = resolveClientInfo(installment);
     const vehicleInfo = resolveVehicleInfo(installment);
@@ -99,18 +101,18 @@ export default function PayInstallmentModal({ isOpen, onClose, installment, acco
         if (busy) return;
         setError(null);
 
-        if (!formData.accountId) {
+        if (!values.accountId) {
             setError('Debe seleccionar una cuenta o elegir cobro directo');
             return;
         }
 
-        const parsedAmount = roundMoney(String(formData.amount || '').replace(',', '.'));
+        const parsedAmount = roundMoney(String(values.amount || '').replace(',', '.'));
         if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
             setError('El monto debe ser mayor a 0');
             return;
         }
 
-        if (parsedAmount > balance + 0.01) {
+        if (!pendingPayment && parsedAmount > balance + 0.01) {
             setError(`El monto no puede superar el saldo pendiente (${installment.currency} ${balance.toLocaleString('es-AR')})`);
             return;
         }
@@ -122,7 +124,7 @@ export default function PayInstallmentModal({ isOpen, onClose, installment, acco
 
         setLocalSubmitting(true);
         try {
-            await onPay(installment._id, {
+            await onPay(installment._id, pendingPayment || {
                 amount: clampedAmount,
                 accountId: formData.accountId,
                 isManual: formData.accountId === 'manual_no_account',
@@ -176,6 +178,12 @@ export default function PayInstallmentModal({ isOpen, onClose, installment, acco
                                 <AlertCircle size={16} className="shrink-0" />
                                 <span>{error}</span>
                             </div>
+                        )}
+
+                        {pendingPayment && !busy && (
+                            <p role="status" className="text-sm text-amber-300">
+                                Falta la confirmación de este cobro. Volvé a enviarlo con los mismos datos.
+                            </p>
                         )}
 
                         {/* Detalle del cliente, vehículo y avance de cuotas */}
@@ -245,12 +253,12 @@ export default function PayInstallmentModal({ isOpen, onClose, installment, acco
                             <label className="text-xs font-bold text-neutral-400 uppercase tracking-wider mb-2 block">Cuenta de Caja (Destino)</label>
                             <select
                                 className="w-full bg-black border border-neutral-800 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-neutral-600 transition-colors appearance-none cursor-pointer"
-                                value={formData.accountId}
+                                value={values.accountId}
                                 onChange={(e) => {
                                     idempotencyRef.current = '';
                                     setFormData({ ...formData, accountId: e.target.value });
                                 }}
-                                disabled={busy}
+                                disabled={fieldsDisabled}
                             >
                                 <option value="manual_no_account">-- Cobro directo (sin movimiento de caja) --</option>
                                 {compatibleAccounts.map(acc => (
@@ -270,12 +278,12 @@ export default function PayInstallmentModal({ isOpen, onClose, installment, acco
                                         type="text"
                                         inputMode="decimal"
                                         className="w-full bg-black border border-neutral-800 rounded-xl px-4 py-3 pl-8 text-sm text-white focus:outline-none focus:border-neutral-600 transition-colors"
-                                        value={formData.amount}
+                                        value={values.amount}
                                         onChange={(e) => {
                                             idempotencyRef.current = '';
                                             setFormData({ ...formData, amount: e.target.value });
                                         }}
-                                        disabled={busy}
+                                        disabled={fieldsDisabled}
                                     />
                                 </div>
                             </div>
@@ -284,9 +292,9 @@ export default function PayInstallmentModal({ isOpen, onClose, installment, acco
                                 <label className="text-xs font-bold text-neutral-400 uppercase tracking-wider mb-2 block">Método</label>
                                 <select
                                     className="w-full bg-black border border-neutral-800 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-neutral-600 transition-colors appearance-none cursor-pointer"
-                                    value={formData.paymentMethod}
+                                    value={values.paymentMethod}
                                     onChange={(e) => setFormData({ ...formData, paymentMethod: e.target.value })}
-                                    disabled={busy}
+                                    disabled={fieldsDisabled}
                                 >
                                     <option value="efectivo">Efectivo</option>
                                     <option value="transferencia">Transferencia</option>
@@ -301,10 +309,10 @@ export default function PayInstallmentModal({ isOpen, onClose, installment, acco
                             <input
                                 type="text"
                                 className="w-full bg-black border border-neutral-800 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-neutral-600 transition-colors"
-                                value={formData.notes}
+                                value={values.notes}
                                 onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                                 placeholder="Ref:..."
-                                disabled={busy}
+                                disabled={fieldsDisabled}
                             />
                         </div>
 

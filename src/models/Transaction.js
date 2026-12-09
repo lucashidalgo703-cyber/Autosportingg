@@ -170,6 +170,8 @@ const transactionSchema = new mongoose.Schema({
         inboxStatus: { type: String, enum: ['pendiente', 'distribuido', 'excluido_corte', 'ignorado', 'revertido'], default: 'pendiente' }
     },
     idempotencyKey: { type: String, index: true, sparse: true },
+    transferCounterpartId: { type: mongoose.Schema.Types.ObjectId, ref: 'Transaction' },
+    transferFingerprint: String,
     linkedExpenseTreasuryEffect: {
         boxKey: { type: String, default: null },
         currency: { type: String, enum: ['ARS', 'USD'] },

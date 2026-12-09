@@ -229,8 +229,10 @@ function FinanzasPage() {
             toast.success('Transferencia exitosa');
             setIsTransferOpen(false);
             loadData();
+            return true;
         } catch (err) {
             toast.error(err.message || 'Error al transferir');
+            return false;
         } finally {
             setIsSubmitting(false);
         }

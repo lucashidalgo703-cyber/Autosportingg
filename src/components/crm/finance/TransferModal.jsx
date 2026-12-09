@@ -1,9 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import toast from 'react-hot-toast';
 import { Loader2 } from 'lucide-react';
+import { useAuth } from '../../../context/AuthContext';
 import CrmModal from '../ui/CrmModal';
 
 export default function TransferModal({ isOpen, onClose, accounts, onSubmit, isSubmitting }) {
+    const { user } = useAuth();
+    const sending = useRef(false);
     const [formData, setFormData] = useState({
         sourceAccountId: '',
         destAccountId: '',
@@ -39,14 +42,27 @@ export default function TransferModal({ isOpen, onClose, accounts, onSubmit, isS
 
     if (!isOpen) return null;
 
-    const handleFormSubmit = () => {
+    const handleFormSubmit = async () => {
+        if (sending.current || isSubmitting) return;
         const payload = {
             ...formData,
             currency: sourceAccount ? sourceAccount.currency : formData.currency,
             exchangeRate: isConversion ? Number(formData.exchangeRate) : undefined,
             destAmount: isConversion ? Number(formData.destAmount) : undefined
         };
-        onSubmit(payload);
+        sending.current = true;
+        try {
+            const storage = 'tesoreria:transferencia:' + (user.id || user._id);
+            const signature = JSON.stringify(payload);
+            const saved = JSON.parse(sessionStorage.getItem(storage));
+            const key = saved?.signature === signature ? saved.key : Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+            sessionStorage.setItem(storage, JSON.stringify({ key, signature }));
+            if (await onSubmit({ ...payload, idempotencyKey: key })) sessionStorage.removeItem(storage);
+        } catch {
+            toast.error('No se pudo preparar la transferencia para reintentar.');
+        } finally {
+            sending.current = false;
+        }
     };
 
     return (

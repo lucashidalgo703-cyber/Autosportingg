@@ -1,3 +1,4 @@
+import { recordAccountTransfer } from './src/services/accountTransferService.js';
 import { getFixedExpensesForPeriod, createFixedExpense, updateFixedExpenseMonthlyInstance, updateMasterFixedExpense, deleteFixedExpense } from './src/services/fixedExpenseService.js';
 import { completeSaleAtomic, getSaleVehicleOptions, changeSaleVehicleAtomic } from './src/services/saleCompletionService.js';
 import { createReservationAtomic, updateReservationAtomic } from './src/services/reservationCreationService.js';
@@ -12013,125 +12014,12 @@ app.get('/api/admin/tesoreria/dashboard', authenticateToken, requirePermission(P
 app.post('/api/admin/tesoreria/transfer', authenticateToken, requirePermission(PERMISSIONS.CAJA_WRITE), async (req, res) => {
     try {
         await connectDB();
-
-        // Support both naming conventions for compatibility
-        const sourceId = req.body.sourceAccountId || req.body.fromAccountId;
-        const destId = req.body.destAccountId || req.body.toAccountId;
-        const { amount, currency, concept, date, notes } = req.body;
-
-        if (!sourceId || !destId || !amount || !currency) {
-            return res.status(400).json({ message: 'Faltan datos de transferencia' });
-        }
-        if (sourceId === destId) {
-            return res.status(400).json({ message: 'Origen y destino deben ser diferentes' });
-        }
-
-        const [fromAccount, toAccount] = await Promise.all([
-            Account.findById(sourceId),
-            Account.findById(destId)
-        ]);
-
-        if (!fromAccount || !toAccount) {
-            return res.status(404).json({ message: 'Cuentas no encontradas' });
-        }
-
-        const isConversion = fromAccount.currency !== toAccount.currency;
-        const txAmount = Number(amount);
-        if (txAmount <= 0) return res.status(400).json({ message: 'Monto inválido' });
-
-        let destAmount = txAmount;
-        let rate = req.body.exchangeRate ? Number(req.body.exchangeRate) : 1;
-
-        if (isConversion) {
-            if (!req.body.exchangeRate) {
-                return res.status(400).json({ message: 'Se requiere la cotización para transferencias multimonedas (conversión)' });
-            }
-            if (!req.body.destAmount) {
-                return res.status(400).json({ message: 'Se requiere el monto de destino para transferencias multimonedas (conversión)' });
-            }
-            destAmount = Number(req.body.destAmount);
-            if (destAmount <= 0) return res.status(400).json({ message: 'Monto de destino inválido' });
-        } else {
-            if (fromAccount.currency !== currency || toAccount.currency !== currency) {
-                return res.status(400).json({ message: 'Las monedas de las cuentas no coinciden con la transferencia' });
-            }
-        }
-
-        const txDate = date ? new Date(date) : new Date();
-
-        // Egreso
-        const egreso = new Transaction({
-            type: 'Egreso',
-            amount: txAmount,
-            currency: fromAccount.currency,
-            description: `Transferencia enviada a ${toAccount.name}${isConversion ? ` (Conv. a ${toAccount.currency} @ ${rate})` : ''}`,
-            category: 'Transferencia Interna',
-            accountId: sourceId,
-            concept: concept || 'Transferencia entre cuentas',
-            notes: notes || '',
-            module: 'crm_v2',
-            source: 'manual',
-            paymentMethod: 'otro',
-            date: txDate,
-            createdBy: req.user?.username || 'Admin',
-            status: 'activo',
-            exchangeRate: isConversion ? rate : undefined,
-            conversionDate: isConversion ? txDate : undefined,
-            transactionAuditLog: [{ action: 'CREACION', details: 'Transferencia saliente', user: req.user?.username || 'Admin' }]
-        });
-        await egreso.save();
-        fromAccount.balance -= txAmount;
-        await fromAccount.save();
-
-        // Ingreso
-        const ingreso = new Transaction({
-            type: 'Ingreso',
-            amount: destAmount,
-            currency: toAccount.currency,
-            description: `Transferencia recibida de ${fromAccount.name}${isConversion ? ` (Conv. de ${fromAccount.currency} @ ${rate})` : ''}`,
-            category: 'Transferencia Interna',
-            accountId: destId,
-            concept: concept || 'Transferencia entre cuentas',
-            notes: notes || '',
-            module: 'crm_v2',
-            source: 'manual',
-            paymentMethod: 'otro',
-            date: txDate,
-            createdBy: req.user?.username || 'Admin',
-            status: 'activo',
-            exchangeRate: isConversion ? rate : undefined,
-            conversionDate: isConversion ? txDate : undefined,
-            transactionAuditLog: [{ action: 'CREACION', details: 'Transferencia entrante', user: req.user?.username || 'Admin' }]
-        });
-        await ingreso.save();
-        toAccount.balance += destAmount;
-        await toAccount.save();
-
-        const populatedEgreso = await Transaction.findById(egreso._id).populate('accountId');
-        const populatedIngreso = await Transaction.findById(ingreso._id).populate('accountId');
-
-        try {
-            if (typeof logAudit === 'function') {
-                await logAudit({
-                    req,
-                    action: 'TRANSFERENCIA_INTERNA',
-                    module: 'finanzas',
-                    entityId: null,
-                    entityType: 'Transaction',
-                    description: `Transferencia de ${currency} ${amount} desde ${fromAccount.name} a ${toAccount.name}`
-                });
-            }
-        } catch (auditErr) {
-            console.error('Audit log error on transfer:', auditErr);
-        }
-
-        res.json({
-            message: 'Transferencia exitosa',
-            transactions: [populatedEgreso, populatedIngreso]
-        });
+        const result = await recordAccountTransfer(req.user, { ...req.body,
+            idempotencyKey: req.body.idempotencyKey || req.headers['x-idempotency-key'] });
+        res.json(result);
     } catch (error) {
-        console.error('POST /api/admin/tesoreria/transfer error:', error);
-        res.status(500).json({ message: error.message });
+        if (!error.status) console.error('Error al transferir entre cuentas:', error);
+        res.status(error.status || 503).json({ message: error.status ? error.message : 'No se pudo confirmar la transferencia. Reintentá con la misma orden.' });
     }
 });
 

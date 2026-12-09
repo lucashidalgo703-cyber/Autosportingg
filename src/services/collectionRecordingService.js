@@ -87,6 +87,9 @@ async function collectionInSession(user, input, options, session) {
         if (!validId(input.installmentId)) fail('Cuota no válida.');
         installment = await Installment.findById(input.installmentId).session(session);
         if (!installment || ['pagada', 'anulada', 'pagada_manual'].includes(installment.status)) fail('La cuota ya no admite este cobro.', 409);
+        if (input.expectedPaidAmount != null && Number(input.expectedPaidAmount) !== Number(installment.paidAmount || 0)) {
+            fail('El saldo de la cuota cambió. Volvé a abrirla para registrar otro cobro.', 409);
+        }
         if (installment.currency !== input.currency || input.saleId && idOf(installment.saleId) !== idOf(input.saleId)
             || input.clientId && installment.clientId && idOf(installment.clientId) !== idOf(input.clientId)) fail('La cuota no corresponde a esta operación o moneda.', 409);
         if (!(amount > 0) || amount > roundMoney(Number(installment.amount) - Number(installment.paidAmount || 0))) fail('El importe supera el saldo pendiente de la cuota.', 409);
