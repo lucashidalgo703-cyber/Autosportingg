@@ -4,6 +4,7 @@ import { Camera, FileUp, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { downloadPortalFile, portalDate, portalRequest, prepareBuyerFile, uploadPortalFile } from './portalClient';
 import BuyerPortalFileActions from './BuyerPortalFileActions';
+import PrivateAttachment from './PrivateAttachment';
 import PortalEmailNotificationStatus from './PortalEmailNotificationStatus';
 import styles from './BuyerDeliveryDocumentsPanel.module.css';
 
@@ -33,7 +34,15 @@ function DeliveryDocumentsPanel({ saleId, token }) {
         finally { setLoading(false); }
     }, [base, saleId, token]);
     useEffect(() => { let active = true; void load().catch(err => { if (active) setError(err.message); }); return () => { active = false; }; }, [load]);
-    const access = useCallback(entry => portalRequest('/api/admin/buyer-portal/delivery-documents/' + entry.id + '/access', { token, method: 'POST', body: {} }), [token]);
+    const [selectedPreviewUrl, setSelectedPreviewUrl] = useState('');
+    useEffect(() => {
+        if (!selected) { setSelectedPreviewUrl(''); return; }
+        const objectUrl = URL.createObjectURL(selected);
+        setSelectedPreviewUrl(objectUrl);
+        return () => URL.revokeObjectURL(objectUrl);
+    }, [selected]);
+    const accessById = useCallback(id => portalRequest('/api/admin/buyer-portal/delivery-documents/' + encodeURIComponent(id) + '/access', { token, method: 'POST', body: {} }), [token]);
+    const access = useCallback(entry => accessById(entry.id), [accessById]);
     const download = useCallback(async entry => {
         const result = await portalRequest('/api/admin/buyer-portal/delivery-documents/' + entry.id + '/access', { token, method: 'POST', body: { download: true } });
         await downloadPortalFile(result, { fileName: entry.fileName });
@@ -81,6 +90,11 @@ function DeliveryDocumentsPanel({ saleId, token }) {
                 <input ref={camera} type="file" className={styles.hidden} accept="image/jpeg,image/png,image/webp" capture="environment" aria-label="Foto de documentación para comprador" onChange={event => choose(event.target.files?.[0])}/>
                 <input ref={gallery} type="file" className={styles.hidden} accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf" aria-label="Archivo de documentación para comprador" onChange={event => choose(event.target.files?.[0])}/>
                 <p className={styles.muted}>{selected?.name || 'Elegí una imagen o un PDF. Se guarda en forma privada.'}</p>
+                {selected && selectedPreviewUrl && (
+                    selected.type === 'application/pdf' || /\.pdf$/i.test(selected.name || '')
+                        ? <iframe title={`Vista previa de ${selected.name}`} src={selectedPreviewUrl} className="h-52 w-full rounded-lg border border-neutral-700 bg-white" />
+                        : <img src={selectedPreviewUrl} alt={selected.name || 'Vista previa'} className="h-40 w-full rounded-lg border border-neutral-700 bg-neutral-950 object-contain" />
+                )}
                 {busy === 'upload' && <div role="status"><progress className={styles.progress} value={progress} max={100}/><p className={styles.muted}>{progress < 100 ? `Subiendo archivo: ${progress}%` : 'Guardando archivo…'}</p></div>}
                 <div className={styles.actions}><button type="submit" className={`${styles.button} ${styles.primary}`} disabled={Boolean(busy) || !selected && !uploadIntent}>{uploadIntent && !busy ? 'Reintentar la misma carga' : 'Guardar en preparación'}</button>{replacement && !uploadIntent && <button type="button" className={styles.button} disabled={Boolean(busy)} onClick={resetUpload}>Cancelar reemplazo</button>}</div>
             </form>}
@@ -88,6 +102,7 @@ function DeliveryDocumentsPanel({ saleId, token }) {
             <div className={styles.list}>{data.documents.map(doc => <article className={styles.card} key={doc.id} data-delivery-document={doc.id}>
                 <div className={styles.heading}><h3>{types[doc.type] || doc.label}</h3><span className={styles.badge}>{states[doc.state] || 'En preparación'}</span></div>
                 <p className={styles.muted}>Cargado: {portalDate(doc.createdAt)} · Versión {doc.version}{doc.inheritedFromPreviousOwner ? ' · Cargado automáticamente desde dueño anterior' : ''}</p>{doc.description && <p>{doc.description}</p>}
+                <PrivateAttachment key={`preview-${doc.id}-${doc.revision}`} entry={doc} requestAccess={accessById} />
                 <PortalEmailNotificationStatus notification={doc.emailNotification} endpoint={'/api/admin/buyer-portal/delivery-documents/' + doc.id + '/notification'} token={token} canRetry={data.canWrite} onChanged={() => { void load().catch(err => setError(err.message)); }}/>
                 {doc.recipientMismatch && <p className={styles.error}>El comprador o el vehículo de esta operación cambió. Cargá el documento para el destinatario actual antes de publicarlo.</p>}
                 <BuyerPortalFileActions key={`${doc.id}:${doc.revision}`} entry={doc} requestAccess={access} requestDownload={download} disabled={Boolean(busy)}/>
