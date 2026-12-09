@@ -7,6 +7,7 @@ import TreasuryBox from '../models/TreasuryBox.js';
 import GptExpenseDraft from '../models/GptExpenseDraft.js';
 import { PERMISSIONS, hasPermission } from '../utils/adminPermissions.js';
 import { assertExpensePermission, createExpenseMovement, ExpenseError } from './expenseCreationService.js';
+import { EXPENSE_ACCOUNT_NAME_REGEX } from '../utils/expenseAccounts.js';
 
 export { ExpenseError };
 export const EXPENSE_CATEGORIES = ['Sueldos', 'Taller', 'Gastos Personales', 'Comisiones', 'Pago Empresas',
@@ -80,12 +81,9 @@ function normalizePayload(input, previous = {}) {
 }
 
 function accountFilter(payload = {}) {
-    const filter = { isActive: { $ne: false } };
+    const filter = { isActive: { $ne: false }, name: EXPENSE_ACCOUNT_NAME_REGEX };
     if (payload.currency) filter.currency = payload.currency;
-    if (payload.accountQuery) filter.name = { $regex: escapeRegex(str(payload.accountQuery).slice(0, 120)), $options: 'i' };
-    if (['efectivo', 'dolares'].includes(payload.paymentMethod)) filter.type = 'Efectivo';
-    if (['transferencia', 'deposito', 'cheque'].includes(payload.paymentMethod)) filter.type = { $in: ['Banco', 'Billetera'] };
-    if (payload.paymentMethod === 'tarjeta') filter.type = { $in: ['Banco', 'Billetera', 'Tarjeta'] };
+    if (payload.accountQuery) filter.$and = [{ name: { $regex: escapeRegex(str(payload.accountQuery).slice(0, 120)), $options: 'i' } }];
     return filter;
 }
 function vehicleFilter(query = '') {
@@ -129,12 +127,10 @@ export async function expenseContext(user, query = {}) {
             { value: 'deferred', label: 'Pendiente de pago: compromiso sin débito; completar el pago en Finanzas' }] };
 }
 
-async function reviewPayload(user, input, session = null, { allowUnassignedAccount = false } = {}) {
+async function reviewPayload(user, input, session = null) {
     const payload = { ...input };
-    if (!allowUnassignedAccount) {
-        if (payload.accountUnassigned) fail(400, 'ACCOUNT_REQUIRED', 'Elegí una cuenta de origen para este gasto.');
-        delete payload.accountUnassigned;
-    }
+    if (payload.accountUnassigned) fail(400, 'ACCOUNT_REQUIRED', 'Seleccioná Autosport o Efectivo como cuenta de origen del gasto.');
+    delete payload.accountUnassigned;
     assertExpensePermission(user, payload);
     const missing = [];
     const issue = (field, question, candidates = [], total = candidates.length) => missing.push({ field, question, candidates, total });
@@ -155,14 +151,19 @@ async function reviewPayload(user, input, session = null, { allowUnassignedAccou
         delete payload.accountId;
     }
     // Infer only from the complete result count, never from one page of matches.
-    if (!payload.accountUnassigned && !account && accountTotal === 1 && payload.currency && payload.paymentMethod) {
-        account = accounts[0];
-        payload.accountId = String(account._id);
+    if (!account && payload.currency && payload.paymentMethod) {
+        // The payment medium suggests a name; it never excludes another valid
+        // funding source (the USD Autosport account is classified as Efectivo).
+        const preferredName = ['efectivo', 'dolares'].includes(payload.paymentMethod) ? /^\s*efectivo/i : /^\s*autosport/i;
+        const preferredFilter = { ...filter, $and: [...(filter.$and || []), { name: preferredName }] };
+        if (accountTotal === 1) account = accounts[0];
+        else if (await Account.countDocuments(preferredFilter).session(session) === 1) {
+            account = await Account.findOne(preferredFilter).select('name type currency').session(session).lean();
+        }
+        if (account) payload.accountId = String(account._id);
     }
     if (account) payload.accountUnassigned = false;
-    if (!account && allowUnassignedAccount && accountTotal === 0) payload.accountUnassigned = true;
-    if (payload.accountUnassigned) { delete payload.accountId; delete payload.accountQuery; }
-    else if (!account) issue('accountId', accountTotal ? '¿Desde cuál cuenta pagaste?' : 'No encontré una cuenta activa para esa moneda y medio. Elegí otra cuenta o corregí el medio.', accounts.map(accountDto), accountTotal);
+    if (!account) issue('accountId', accountTotal ? '¿Desde cuál cuenta pagaste?' : 'No encontré Autosport o Efectivo activos para esa moneda y medio. Revisá la cuenta de origen.', accounts.map(accountDto), accountTotal);
     const needsVehicle = ['workshop', 'vehicle'].includes(payload.kind) || Boolean(payload.vehicleId || payload.vehicleQuery);
     let vehicle = payload.vehicleId ? await Car.findById(payload.vehicleId).select('brand name year plateOrVin status').session(session).lean() : null;
     if (needsVehicle && !vehicle) {

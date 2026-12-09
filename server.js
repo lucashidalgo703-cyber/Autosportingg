@@ -35,6 +35,8 @@ import Client from './src/models/Client.js';
 import Task from './src/models/Task.js';
 import ActivityLog from './src/models/ActivityLog.js';
 import Account from './src/models/Account.js';
+import { isExpenseAccount } from './src/utils/expenseAccounts.js';
+import { normalizeFinanceDate, financeDateBoundary } from './src/utils/financeDates.js';
 import Transaction from './src/models/Transaction.js';
 import Reservation from './src/models/Reservation.js';
 import Sale from './src/models/Sale.js';
@@ -4299,8 +4301,8 @@ app.get('/api/admin/accounts/:id/movements', authenticateToken, requirePermissio
 
         if (from || to) {
             query.date = {};
-            if (from) query.date.$gte = new Date(from);
-            if (to) query.date.$lte = new Date(new Date(to).setHours(23, 59, 59, 999));
+            if (from) query.date.$gte = financeDateBoundary(from);
+            if (to) query.date.$lte = financeDateBoundary(to, { end: true });
         }
 
         if (type && type !== 'todos') {
@@ -4363,7 +4365,7 @@ app.get('/api/admin/accounts/:id/movements', authenticateToken, requirePermissio
         });
     } catch (error) {
         console.error('GET /api/admin/accounts/:id/movements error:', error);
-        res.status(500).json({ ok: false, message: error.message });
+        res.status(error.status || 500).json({ ok: false, message: error.message });
     }
 });
 
@@ -4569,6 +4571,7 @@ app.post('/api/transactions', authenticateToken, requirePermission(PERMISSIONS.F
         if (account.currency !== currency) {
             return res.status(400).json({ message: 'La moneda del movimiento no coincide con la de la cuenta' });
         }
+        if (String(type).toLowerCase() === 'egreso' && !isExpenseAccount(account, currency)) return res.status(400).json({ message: 'Los gastos solo pueden salir de Autosport o Efectivo.' });
 
         const txAmount = Number(amount);
         const newTx = new Transaction({
@@ -4577,7 +4580,7 @@ app.post('/api/transactions', authenticateToken, requirePermission(PERMISSIONS.F
             currency,
             description,
             category,
-            date: date ? new Date(date) : new Date(),
+            date: normalizeFinanceDate(date),
             accountId,
             carId: carId ? carId : undefined,
             notes
@@ -7239,11 +7242,10 @@ app.get('/api/admin/transactions', authenticateToken, requirePermission(PERMISSI
         if (req.query.status && req.query.status !== 'todos') {
             query.status = req.query.status;
         }
-        if (req.query.startDate && req.query.endDate) {
-            query.date = {
-                $gte: new Date(req.query.startDate),
-                $lte: new Date(req.query.endDate)
-            };
+        if (req.query.startDate || req.query.endDate) {
+            query.date = {};
+            if (req.query.startDate) query.date.$gte = financeDateBoundary(req.query.startDate);
+            if (req.query.endDate) query.date.$lte = financeDateBoundary(req.query.endDate, { end: true });
         }
         if (req.query.search) {
             const searchRegex = new RegExp(req.query.search, 'i');
@@ -7284,7 +7286,7 @@ app.get('/api/admin/transactions', authenticateToken, requirePermission(PERMISSI
         res.json(transactions);
     } catch (error) {
         console.error('GET /api/admin/transactions error:', error);
-        return res.status(500).json({
+        return res.status(error.status || 500).json({
             ok: false,
             error: 'No se pudieron cargar los movimientos financieros.'
         });
@@ -7734,9 +7736,11 @@ app.post('/api/admin/transactions', authenticateToken, requirePermission(PERMISS
             if (!installment) return res.status(400).json({ message: 'La Cuota vinculada no existe' });
         }
 
+        const transactionDate = normalizeFinanceDate(date);
         const normalizedReceiptImage = await persistReceiptImage(receiptImage, { folder: 'autosporting/receipts' });
         // Resolve accountId safely
         let account = null;
+        if (normalizedTypeLower === 'egreso' && (!explicitAccountId || !mongoose.isValidObjectId(explicitAccountId))) return res.status(400).json({ message: 'Seleccioná Autosport o Efectivo como cuenta de origen del gasto.' });
         if (explicitAccountId && mongoose.isValidObjectId(explicitAccountId)) {
             account = await Account.findById(explicitAccountId);
             if (!account || account.isActive === false) return res.status(400).json({ message: 'La cuenta seleccionada no está disponible o está inactiva.' });
@@ -7745,6 +7749,7 @@ app.post('/api/admin/transactions', authenticateToken, requirePermission(PERMISS
         if (!account) {
             account = await getOrCreateCrmV2Account(currency);
         }
+        if (normalizedTypeLower === 'egreso' && !isExpenseAccount(account, currency)) return res.status(400).json({ message: 'Los gastos solo pueden salir de Autosport o Efectivo.' });
 
         if (normalizedTypeLower === 'ingreso' && (!status || status === 'activo')) {
             let isTreasuryUnlocked = false;
@@ -7777,9 +7782,11 @@ app.post('/api/admin/transactions', authenticateToken, requirePermission(PERMISS
             amount: Number(amount),
             currency,
             paymentMethod,
-            date: date || new Date(),
+            date: transactionDate,
             notes,
             accountId: account._id, // map to legacy required field
+            accountAssignmentStatus: 'assigned',
+            accountDebitApplied: normalizedTypeLower === 'egreso' && (!status || status === 'activo') ? true : undefined,
             treasuryBoxKey: treasuryBoxKey || null,
             idempotencyKey: cleanIdempotencyKey ? String(cleanIdempotencyKey).trim() : undefined,
             status: status || 'activo',
@@ -7851,7 +7858,7 @@ app.post('/api/admin/transactions', authenticateToken, requirePermission(PERMISS
         res.status(201).json(responseObj);
     } catch (error) {
         console.error('POST /api/admin/transactions error:', error);
-        return res.status(500).json({
+        return res.status(error.status || 500).json({
             ok: false,
             error: 'No se pudo crear el movimiento financiero.'
         });
@@ -7919,6 +7926,17 @@ app.patch('/api/admin/transactions/:id', authenticateToken, requirePermission(PE
             }
         }
 
+        const normalizedTransactionDate = date === undefined ? undefined : normalizeFinanceDate(date);
+        // Check the final expense account before editing links or financial balances.
+        let expenseTargetAccount = null;
+        const finalExpenseType = String(type ?? tx.type).toLowerCase() === 'egreso';
+        if (finalExpenseType && (status ?? tx.status) !== 'anulado') {
+            const selectedAccountId = accountId === undefined ? tx.accountId : accountId;
+            if (req.body.accountUnassigned === true || !selectedAccountId || !mongoose.isValidObjectId(selectedAccountId)) return res.status(400).json({ message: 'Seleccioná Autosport o Efectivo como cuenta de origen del gasto.' });
+            expenseTargetAccount = await Account.findById(selectedAccountId);
+            if (!isExpenseAccount(expenseTargetAccount, currency ?? tx.currency)) return res.status(400).json({ message: 'Seleccioná Autosport o Efectivo en la moneda del gasto.' });
+        }
+
         const user = req.user?.username || 'Admin';
         let hasChanges = false;
 
@@ -7973,7 +7991,7 @@ app.patch('/api/admin/transactions/:id', authenticateToken, requirePermission(PE
         }
 
         if (date !== undefined) {
-            tx.date = date;
+            tx.date = normalizedTransactionDate;
             hasChanges = true;
         }
 
@@ -8028,7 +8046,7 @@ app.patch('/api/admin/transactions/:id', authenticateToken, requirePermission(PE
         const incomingType = type !== undefined ? (type === 'ingreso' ? 'Ingreso' : (type === 'egreso' ? 'Egreso' : type)) : tx.type;
         const incomingAmount = amount !== undefined ? Number(amount) : tx.amount;
         const incomingCurrency = currency !== undefined ? currency : tx.currency;
-        let targetAccount = null;
+        let targetAccount = expenseTargetAccount;
         if (accountId !== undefined && accountId) {
             if (!mongoose.isValidObjectId(accountId)) return res.status(400).json({ message: 'La cuenta seleccionada no es válida.' });
             targetAccount = await Account.findById(accountId);
@@ -8051,7 +8069,7 @@ app.patch('/api/admin/transactions/:id', authenticateToken, requirePermission(PE
                 const oldAccount = await Account.findById(oldAccountId);
                 if (oldAccount) {
                     if (oldType === 'Ingreso') oldAccount.balance -= oldAmount;
-                    if (oldType === 'Egreso') oldAccount.balance += oldAmount;
+                    if (oldType === 'Egreso' && tx.accountDebitApplied !== false) oldAccount.balance += oldAmount;
                     await oldAccount.save();
                 }
             }
@@ -8100,6 +8118,10 @@ app.patch('/api/admin/transactions/:id', authenticateToken, requirePermission(PE
                     if (tx.type === 'Egreso') currentAccount.balance -= tx.amount;
                     await currentAccount.save();
                 }
+            }
+            if (tx.type === 'Egreso') {
+                tx.accountDebitApplied = tx.status === 'activo';
+                tx.accountAssignmentStatus = 'assigned';
             }
 
             // Sincronización automática con cajas estratégicas de Tesorería
@@ -8151,7 +8173,7 @@ app.patch('/api/admin/transactions/:id', authenticateToken, requirePermission(PE
         }
     } catch (error) {
         console.error('PATCH /api/admin/transactions/:id error:', error);
-        return res.status(500).json({
+        return res.status(error.status || 500).json({
             ok: false,
             error: 'No se pudo actualizar el movimiento financiero.'
         });
@@ -13511,6 +13533,7 @@ app.post('/api/admin/finance/payables/:id/pay', authenticateToken, requirePermis
         const account = await Account.findById(accountId);
         if (!account || account.isActive === false) return res.status(404).json({ message: 'Cuenta no encontrada o inactiva' });
         if (account.currency !== currency) return res.status(400).json({ message: 'La moneda de la cuenta no coincide' });
+        if (!isExpenseAccount(account, currency)) return res.status(400).json({ message: 'Los gastos solo pueden salir de Autosport o Efectivo.' });
 
         const newTx = new Transaction({
             type: 'Egreso',
@@ -13675,6 +13698,7 @@ app.post('/api/admin/finance/card-expenses', authenticateToken, requirePermissio
         const account = await Account.findById(accountId);
         if (!account || account.isActive === false) return res.status(404).json({ message: 'Cuenta no encontrada o inactiva' });
         if (account.currency !== currency) return res.status(400).json({ message: 'La moneda de la cuenta no coincide' });
+        if (!isExpenseAccount(account, currency)) return res.status(400).json({ message: 'Los gastos solo pueden salir de Autosport o Efectivo.' });
 
         const newTx = new Transaction({
             type: 'Egreso',
@@ -13738,6 +13762,7 @@ app.post('/api/admin/finance/withdrawals', authenticateToken, requirePermission(
         const account = await Account.findById(accountId);
         if (!account || account.isActive === false) return res.status(404).json({ message: 'Cuenta no encontrada o inactiva' });
         if (account.currency !== currency) return res.status(400).json({ message: 'La moneda de la cuenta no coincide' });
+        if (!isExpenseAccount(account, currency)) return res.status(400).json({ message: 'Los gastos solo pueden salir de Autosport o Efectivo.' });
 
         const desc = `Retiro${personName ? ' por ' + personName : ''}${reason ? ': ' + reason : ''}`;
 
@@ -13807,6 +13832,7 @@ app.post('/api/admin/finance/loans', authenticateToken, requirePermission(PERMIS
         const account = await Account.findById(accountId);
         if (!account || account.isActive === false) return res.status(404).json({ message: 'Cuenta no encontrada o inactiva' });
         if (account.currency !== currency) return res.status(400).json({ message: 'La moneda de la cuenta no coincide' });
+        if (!isExpenseAccount(account, currency)) return res.status(400).json({ message: 'Los gastos solo pueden salir de Autosport o Efectivo.' });
 
         const newTx = new Transaction({
             type: 'Egreso',
@@ -14067,6 +14093,7 @@ app.post('/api/admin/finance/recurrences', authenticateToken, requirePermission(
         const account = await Account.findById(accountId);
         if (!account || account.isActive === false) return res.status(404).json({ message: 'Cuenta no encontrada o inactiva' });
         if (account.currency !== currency) return res.status(400).json({ message: 'La moneda de la cuenta no coincide' });
+        if (type === 'Egreso' && !isExpenseAccount(account, currency)) return res.status(400).json({ message: 'Los gastos solo pueden salir de Autosport o Efectivo.' });
 
         const rule = new FinanceRecurringRule({
             name, type, category, amount: parsedAmount, currency, dayOfMonth: parsedDay, accountId, createdBy: user
@@ -14113,13 +14140,14 @@ app.patch('/api/admin/finance/recurrences/:id', authenticateToken, requirePermis
         if (req.body.currency !== undefined) updates.currency = finalCurrency;
         if (req.body.accountId !== undefined) updates.accountId = finalAccountId;
 
-        if (req.body.accountId !== undefined || req.body.currency !== undefined) {
+        if (req.body.accountId !== undefined || req.body.currency !== undefined || (updates.type ?? existing.type) === 'Egreso') {
             if (req.body.accountId !== undefined && !req.body.accountId) return res.status(400).json({ message: 'Cuenta inválida' });
             if (req.body.currency !== undefined && req.body.currency !== 'ARS' && req.body.currency !== 'USD') return res.status(400).json({ message: 'Moneda inválida' });
 
             const account = await Account.findById(finalAccountId);
             if (!account || account.isActive === false) return res.status(400).json({ message: 'Cuenta no encontrada o inactiva' });
             if (account.currency !== finalCurrency) return res.status(400).json({ message: 'La moneda de la cuenta no coincide' });
+            if ((updates.type ?? existing.type) === 'Egreso' && !isExpenseAccount(account, finalCurrency)) return res.status(400).json({ message: 'Los gastos solo pueden salir de Autosport o Efectivo.' });
         }
 
         updates.updatedBy = user;
@@ -14178,11 +14206,12 @@ app.post('/api/admin/finance/recurrences/generate-month', authenticateToken, req
                 const account = await Account.findById(rule.accountId);
                 if (!account || account.isActive === false) throw new Error('Cuenta inactiva o no existe');
                 if (account.currency !== rule.currency) throw new Error('Moneda mismatch');
+                if (rule.type === 'Egreso' && !isExpenseAccount(account, rule.currency)) throw new Error('Los gastos solo pueden salir de Autosport o Efectivo.');
 
                 // clamp date to max days of the month
                 const maxDays = new Date(year, month, 0).getDate();
                 const actualDay = Math.min(rule.dayOfMonth, maxDays);
-                const txDate = new Date(year, month - 1, actualDay, 12, 0, 0);
+                const txDate = normalizeFinanceDate(`${year}-${String(month).padStart(2, '0')}-${String(actualDay).padStart(2, '0')}`);
 
                 const newTx = new Transaction({
                     type: rule.type,
@@ -15152,6 +15181,7 @@ app.patch('/api/admin/settlements/:id', authenticateToken, requirePermission(PER
             if (!account) return res.status(404).json({ message: 'Cuenta origen no encontrada' });
             if (account.isActive === false) return res.status(400).json({ message: 'La cuenta origen está inactiva' });
             if (account.currency !== settlement.currency) return res.status(400).json({ message: 'La moneda de la cuenta no coincide con la liquidación' });
+            if (!isExpenseAccount(account, settlement.currency)) return res.status(400).json({ message: 'Los gastos solo pueden salir de Autosport o Efectivo.' });
 
             const signature = `[SETTLEMENT_PAYMENT:${settlement._id}]`;
             let savedTx = await Transaction.findOne({

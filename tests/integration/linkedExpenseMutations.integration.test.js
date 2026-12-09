@@ -7,6 +7,11 @@ let passed = 0;
 try {
     const { seedMobileCrm } = await import('../fixtures/mobileCrmFixtures.js');
     const fixture = await seedMobileCrm(env.models);
+    // Expenses use the same canonical funding accounts as production.
+    for (const [i, name] of ['EFECTIVO', 'AUTOSPORT SRL', 'AUTOSPORTING', 'EFECTIVO USD'].entries()) {
+        fixture.accounts[i].name = name;
+        await fixture.accounts[i].save();
+    }
     const { createExpenseDraft, confirmExpenseDraft, createGptExpenseIndexes } = await import('../../src/services/gptExpenseService.js');
     const { validateLoginSession } = await import('../../src/services/authSessionService.js');
     await createGptExpenseIndexes();

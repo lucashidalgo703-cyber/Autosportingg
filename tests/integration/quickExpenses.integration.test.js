@@ -10,6 +10,11 @@ try {
     const { createLoginSession } = await import('../../src/services/authSessionService.js');
     const { createGptExpenseIndexes } = await import('../../src/services/gptExpenseService.js');
     const fixture = await seedMobileCrm(env.models);
+    // Expenses use the same canonical funding accounts as production.
+    for (const [i, name] of ['EFECTIVO', 'AUTOSPORT SRL', 'AUTOSPORTING', 'EFECTIVO USD'].entries()) {
+        fixture.accounts[i].name = name;
+        await fixture.accounts[i].save();
+    }
     await createGptExpenseIndexes();
     const { Account, Car, Transaction, AdminUser, AuditLog, GptExpenseDraft, LoginSession } = env.models;
     const token = fixture.sessions[0].token;
@@ -75,7 +80,7 @@ try {
         assert.equal(draft.readyToConfirm, true);
         assert.match(draft.summary, /85\.000 ARS/);
         assert.match(draft.summary, /QA001AA/);
-        assert.match(draft.summary, /Caja efectivo prueba/);
+        assert.match(draft.summary, /EFECTIVO/);
         status(await route('POST', `/drafts/${draft.draftId}/confirm`, { version: draft.version - 1, confirmed: true }), 409);
         status(await route('POST', `/drafts/${draft.draftId}/confirm`, { version: draft.version, confirmed: false }), 400);
         assert.equal(await Transaction.countDocuments(), 0);
@@ -118,8 +123,8 @@ try {
         const expectedYesterday = new Date(Date.parse(context.json.todayArgentina + 'T15:00:00Z') - 86400000).toISOString().slice(0, 10);
         assert.equal(result.json.payload.date, expectedYesterday);
         assert.deepEqual(result.json.missingFields.map(field => field.field), ['accountId']);
-        assert.equal(result.json.nextQuestion.candidates.length, 2);
-        assert.ok(result.json.nextQuestion.candidates.every(account => account.type === 'Banco'));
+        assert.equal(result.json.nextQuestion.candidates.length, 3);
+        assert.ok(result.json.nextQuestion.candidates.every(account => /autosport|efectivo/i.test(account.name)));
         assert.equal(await Transaction.countDocuments(), 1);
     });
 

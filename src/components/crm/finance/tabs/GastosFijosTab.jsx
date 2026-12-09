@@ -24,6 +24,7 @@ import ConfirmModal from '../../ui/ConfirmModal';
 import { useAuth } from '../../../../context/AuthContext';
 import { hasPermission, PERMISSIONS } from '../../../../utils/adminPermissions';
 import { parseResponseSafe } from '../../../../utils/apiHelper';
+import { getExpenseAccounts } from '../../../../utils/expenseAccounts';
 
 const MONTH_NAMES = [
     'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -718,7 +719,7 @@ function CreateFixedExpenseModal({ isOpen, onClose, accounts = [], onCreated, pe
         }
     };
 
-    const compatibleAccounts = accounts.filter(a => a.currency === currency && a.isActive !== false);
+    const compatibleAccounts = getExpenseAccounts(accounts, currency);
 
     return (
         <div role="dialog" aria-modal="true" aria-label="Nuevo gasto fijo mensual" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm overflow-y-auto">
@@ -1013,16 +1014,15 @@ function ModifyMonthExpenseModal({ isOpen, onClose, item, period, onSave }) {
 function PayFixedExpenseModal({ isOpen, onClose, item, accounts = [], onConfirm }) {
     const [accountId, setAccountId] = useState(item?.accountId || '');
     const [paymentMethod, setPaymentMethod] = useState('efectivo');
-    const [registerMovement, setRegisterMovement] = useState(Boolean(item?.accountId));
     const [submitting, setSubmitting] = useState(false);
 
     if (!isOpen || !item) return null;
 
-    const compatibleAccounts = accounts.filter(a => a.currency === item.currency && a.isActive !== false);
+    const compatibleAccounts = getExpenseAccounts(accounts, item.currency);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        if (registerMovement && !compatibleAccounts.some(account => account._id === accountId)) {
+        if (!compatibleAccounts.some(account => account._id === accountId)) {
             return toast.error('Seleccioná una cuenta de egreso');
         }
         setSubmitting(true);
@@ -1030,8 +1030,8 @@ function PayFixedExpenseModal({ isOpen, onClose, item, accounts = [], onConfirm 
             await onConfirm({
                 paidAt: new Date().toISOString(),
                 paymentMethod,
-                accountId: registerMovement ? accountId : undefined,
-                registerMovement
+                accountId,
+                registerMovement: true
             });
         } finally {
             setSubmitting(false);
@@ -1065,38 +1065,25 @@ function PayFixedExpenseModal({ isOpen, onClose, item, accounts = [], onConfirm 
                     </div>
 
                     <div>
-                        <label className="flex items-center gap-2 cursor-pointer mb-2">
-                            <input
-                                type="checkbox"
-                                checked={registerMovement}
-                                onChange={(e) => setRegisterMovement(e.target.checked)}
-                                className="w-4 h-4 rounded border-crm-border bg-crm-bg text-crm-red"
-                            />
-                            <span className="text-xs font-bold text-white">Registrar egreso en caja / cuenta</span>
+                        <label className="block text-[11px] font-bold text-crm-fg-muted uppercase tracking-wider mb-1">
+                            Cuenta de Egreso (Autosport o Efectivo)
                         </label>
+                        <select
+                            value={accountId}
+                            aria-label="Cuenta de egreso"
+                            required
+                            onChange={(e) => setAccountId(e.target.value)}
+                            className="w-full bg-crm-bg border border-crm-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-crm-red transition cursor-pointer"
+                        >
+                            <option value="">Seleccioná una cuenta</option>
+                            {compatibleAccounts.map(a => (
+                                <option key={a._id} value={a._id}>
+                                    {a.name} (Saldo: {a.currency} {Number(a.balance).toLocaleString('es-AR')})
+                                </option>
+                            ))}
+                        </select>
+                        {!compatibleAccounts.length && <p className="mt-1 text-[11px] text-crm-fg-subtle">No hay una cuenta Autosport o Efectivo activa en {item.currency}.</p>}
                     </div>
-
-                    {registerMovement && (
-                        <div>
-                            <label className="block text-[11px] font-bold text-crm-fg-muted uppercase tracking-wider mb-1">
-                                Cuenta de Egreso
-                            </label>
-                            <select
-                                value={accountId}
-                                aria-label="Cuenta de egreso"
-                                required
-                                onChange={(e) => setAccountId(e.target.value)}
-                                className="w-full bg-crm-bg border border-crm-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-crm-red transition cursor-pointer"
-                            >
-                                <option value="">Seleccioná una cuenta</option>
-                                {compatibleAccounts.map(a => (
-                                    <option key={a._id} value={a._id}>
-                                        {a.name} (Saldo: {a.currency} {Number(a.balance).toLocaleString('es-AR')})
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-                    )}
 
                     <div>
                         <label className="block text-[11px] font-bold text-crm-fg-muted uppercase tracking-wider mb-1">

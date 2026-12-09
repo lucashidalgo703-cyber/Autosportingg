@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import ConfirmModal from '../ui/ConfirmModal';
 import ExpenseQuotaAssignmentModal from './modals/ExpenseQuotaAssignmentModal';
+import { isExpenseAccount } from '../../../utils/expenseAccounts';
 import {
     findPrimaryAutosportAccount,
     isAutosportAccount,
@@ -148,8 +149,8 @@ export default function TransactionModal({
     }, [accounts, fallbackAccounts]);
 
     const currencyAccounts = useMemo(
-        () => allAvailableAccounts.filter(a => a.currency === formData.currency),
-        [allAvailableAccounts, formData.currency]
+        () => allAvailableAccounts.filter(a => a.currency === formData.currency && (String(formData.type).toLowerCase() !== 'egreso' || isExpenseAccount(a, formData.currency))),
+        [allAvailableAccounts, formData.currency, formData.type]
     );
 
     useEffect(() => {
@@ -218,9 +219,9 @@ export default function TransactionModal({
                     const params = new URLSearchParams({ currency: formData.currency, accountPage: String(page), limit: '50' });
                     const response = await fetch('/api/admin/quick-expenses/context?' + params, { headers: getAuthHeaders(), cache: 'no-store', signal: controller.signal });
                     const data = await response.json().catch(() => ({}));
-                    if (!response.ok) throw new Error(data.message || 'No se pudieron cargar las cuentas. Podés guardar el gasto sin asignar una.');
+                    if (!response.ok) throw new Error(data.message || 'No se pudieron cargar las cuentas de Autosport o Efectivo.');
                     for (const account of data.accounts || []) {
-                        if (account.currency === formData.currency && account.isActive !== false) map.set(String(account.id || account._id), account);
+                        if (isExpenseAccount(account, formData.currency)) map.set(String(account.id || account._id), account);
                     }
                     hasMore = data.accountPagination?.hasMore === true;
                     page += 1;
@@ -438,6 +439,12 @@ export default function TransactionModal({
         }
         if (!formData.concept.trim()) newErrors.concept = 'Requerido';
         if (!formData.category.trim()) newErrors.category = 'Requerido';
+        if (String(formData.type).toLowerCase() === 'egreso') {
+            const options = isManagedExpense ? managedAccountOptions : currencyAccounts;
+            if (!options.some(account => String(account.id || account._id) === String(formData.accountId))) {
+                newErrors.accountId = 'Seleccioná una cuenta de Autosport o Efectivo en la moneda del gasto.';
+            }
+        }
         setErrors(newErrors);
         return Object.keys(newErrors).length === 0;
     };
@@ -450,7 +457,7 @@ export default function TransactionModal({
                 ...formData,
                 amount: Number(formData.amount),
                 ...(isManagedExpense
-                    ? { accountId: formData.accountId || null, accountUnassigned: !formData.accountId }
+                    ? { accountId: formData.accountId, accountUnassigned: false }
                     : (formData.accountId ? { accountId: formData.accountId } : {}))
             };
             if (!isManagedExpense) {
@@ -621,10 +628,9 @@ export default function TransactionModal({
                                     value={formData.accountId || ''}
                                     onChange={(e) => setFormData({ ...formData, accountId: e.target.value })}
                                     disabled={isAnnulled}
+                                    required={!isIncome}
                                 >
-                                    {currencyAccounts.length === 0 && (
-                                        <option value="">Caja automática ({formData.currency})</option>
-                                    )}
+                                    <option value="">{isIncome ? 'Seleccioná una cuenta' : 'Seleccioná Autosport o Efectivo'}</option>
                                     {currencyAccounts.map(acc => {
                                         const balanceStr = Number(acc.balance || 0).toLocaleString('es-AR', { maximumFractionDigits: 2 });
                                         const tag = isAutosportAccount(acc) ? ' · Cuenta principal' : '';
@@ -635,6 +641,7 @@ export default function TransactionModal({
                                         );
                                     })}
                                 </select>
+                                {errors.accountId && <p role="alert" className="mt-1 text-xs text-crm-red">{errors.accountId}</p>}
                                 <p className="mb-0 mt-1.5 text-[11px] text-crm-fg-subtle">
                                     {isIncome
                                         ? 'Este ingreso suma automáticamente al saldo de la cuenta seleccionada al guardar.'
@@ -903,10 +910,7 @@ export default function TransactionModal({
                                                 setSavedExpenseForAssign(transaction);
                                                 setIsAssignModalOpen(true);
                                             } else {
-                                                if (!formData.amount || formData.amount < 0 || !formData.concept.trim() || !formData.category.trim()) {
-                                                    validate();
-                                                    return;
-                                                }
+                                                if (!validate()) return;
                                                 const dataToSave = {
                                                     ...formData,
                                                     amount: Number(formData.amount),
@@ -1030,19 +1034,21 @@ export default function TransactionModal({
 
                         {isManagedExpense && (
                             <div className="col-span-1 md:col-span-2">
-                                <label htmlFor="transaction-origin-account" className={fieldLabelClass}>Cuenta de origen (opcional)</label>
+                                <label htmlFor="transaction-origin-account" className={fieldLabelClass}>Cuenta de origen</label>
                                 <select
                                     id="transaction-origin-account"
                                     className={fieldSelectClass}
                                     value={formData.accountId || ''}
                                     onChange={(event) => setFormData({ ...formData, accountId: event.target.value })}
                                     disabled={isAnnulled || accountsLoading}
+                                    required
                                 >
-                                    <option value="">Sin asignar</option>
-                                    {formData.accountId && !managedAccountOptions.some(account => String(account.id || account._id) === formData.accountId) && <option value={formData.accountId}>{transaction.accountId?.name || 'Cuenta asignada'} · {transaction.currency}</option>}
+                                    <option value="">Seleccioná Autosport o Efectivo</option>
+                                    {isAnnulled && formData.accountId && <option value={formData.accountId}>{transaction.accountId?.name || 'Cuenta del movimiento'} · {transaction.currency}</option>}
                                     {managedAccountOptions.map(account => <option key={account.id || account._id} value={account.id || account._id}>{account.name} · {account.currency}</option>)}
                                 </select>
-                                {!isAnnulled && <p className="mt-2 text-xs text-crm-fg-muted">Sin cuenta asignada no se descuenta saldo de ninguna cuenta. Al asignarla a un gasto pagado, el saldo se actualiza una sola vez.</p>}
+                                {!isAnnulled && <p className="mt-2 text-xs text-crm-fg-muted">El pago debe salir de Autosport o Efectivo. Al asignar una cuenta a un gasto pagado, el saldo se actualiza una sola vez.</p>}
+                                {errors.accountId && <p role="alert" className="mt-1 text-xs text-crm-red">{errors.accountId}</p>}
                                 {accountsLoading && <p className="mt-2 text-xs text-crm-fg-muted">Cargando cuentas…</p>}
                                 {accountsError && <p role="alert" className="mt-2 text-xs text-amber-400">{accountsError}</p>}
                             </div>

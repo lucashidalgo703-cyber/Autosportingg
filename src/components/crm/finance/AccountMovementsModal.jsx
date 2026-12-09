@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { X, ArrowDownRight, ArrowUpRight, ArrowLeftRight, Calendar, Filter, RefreshCw, FileText } from 'lucide-react';
+import { formatArgentinaDate, toArgentinaDateInputValue } from '../../../utils/financePresentation';
 
 export default function AccountMovementsModal({ isOpen, onClose, account }) {
     const [movements, setMovements] = useState([]);
@@ -16,13 +17,13 @@ export default function AccountMovementsModal({ isOpen, onClose, account }) {
             let query = `type=${filterType}`;
 
             if (period === 'mes_actual') {
-                const now = new Date();
-                const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-                const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split('T')[0];
+                const [year, month] = toArgentinaDateInputValue(new Date()).split('-').map(Number);
+                const firstDay = `${year}-${String(month).padStart(2, '0')}-01`;
+                const lastDay = toArgentinaDateInputValue(new Date(Date.UTC(year, month, 0, 15)));
                 query += `&from=${firstDay}&to=${lastDay}`;
             } else if (period === 'ultimos_30') {
                 const now = new Date();
-                const past = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+                const past = toArgentinaDateInputValue(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000));
                 query += `&from=${past}`;
             }
 
@@ -177,7 +178,7 @@ export default function AccountMovementsModal({ isOpen, onClose, account }) {
                                     return (
                                         <tr key={m._id} className="hover:bg-crm-surface-raised/60 transition-colors">
                                             <td className="py-3 px-3 text-crm-fg-muted whitespace-nowrap">
-                                                {new Date(m.date || m.createdAt).toLocaleDateString('es-AR')}
+                                                {formatArgentinaDate(m.date || m.createdAt)}
                                             </td>
                                             <td className="py-3 px-3">
                                                 <div className="font-bold text-white flex items-center gap-1.5">

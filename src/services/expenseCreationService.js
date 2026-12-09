@@ -5,6 +5,7 @@ import Transaction from '../models/Transaction.js';
 import { PERMISSIONS, hasPermission, isSalesRole } from '../utils/adminPermissions.js';
 import { logAudit } from '../utils/auditLogger.js';
 import { applyLinkedExpenseTreasury } from './linkedExpenseTreasuryService.js';
+import { isExpenseAccount } from '../utils/expenseAccounts.js';
 
 export class ExpenseError extends Error {
     constructor(status, code, message, details) {
@@ -32,10 +33,10 @@ export function assertExpensePermission(user, payload = {}) {
 export async function createExpenseMovement({ payload, user, draftId, origin = 'gpt', session, req }) {
     if (!session?.inTransaction()) throw new Error('Expense creation requires an active MongoDB transaction');
     assertExpensePermission(user, payload);
-    const accountUnassigned = payload.accountUnassigned === true;
-    if (accountUnassigned && payload.accountId) throw new ExpenseError(400, 'ACCOUNT_ASSIGNMENT_CONFLICT', 'Elegí una cuenta o dejala pendiente de asignar.');
-    const account = accountUnassigned ? null : await Account.findOne({ _id: payload.accountId, isActive: { $ne: false } }).session(session);
-    if (!accountUnassigned && !account) throw new ExpenseError(409, 'ACCOUNT_UNAVAILABLE', 'La cuenta elegida ya no está disponible. Corregí el borrador.');
+    if (payload.accountUnassigned === true || !payload.accountId) throw new ExpenseError(400, 'ACCOUNT_REQUIRED', 'Seleccioná Autosport o Efectivo como cuenta de origen del gasto.');
+    const account = await Account.findOne({ _id: payload.accountId, isActive: { $ne: false } }).session(session);
+    if (!account) throw new ExpenseError(409, 'ACCOUNT_UNAVAILABLE', 'La cuenta elegida ya no está disponible. Corregí el borrador.');
+    if (!isExpenseAccount(account)) throw new ExpenseError(400, 'EXPENSE_ACCOUNT_REQUIRED', 'Los gastos solo pueden salir de Autosport o Efectivo.');
     if (account && account.currency !== payload.currency) throw new ExpenseError(409, 'ACCOUNT_CURRENCY', 'La moneda de la cuenta no coincide con el gasto.');
     const vehicle = payload.vehicleId ? await Car.findById(payload.vehicleId).session(session) : null;
     if (payload.vehicleId && !vehicle) throw new ExpenseError(409, 'VEHICLE_UNAVAILABLE', 'La unidad elegida ya no existe. Corregí el borrador.');
@@ -49,7 +50,7 @@ export async function createExpenseMovement({ payload, user, draftId, origin = '
         category: payload.category, concept: payload.concept, description: payload.concept,
         amount: payload.amount, currency: payload.currency,
         paymentMethod: payload.paymentMethod, accountId: account?._id,
-        accountAssignmentStatus: accountUnassigned ? 'pending' : 'assigned',
+        accountAssignmentStatus: 'assigned',
         accountDebitApplied: Boolean(account && !deferred),
         date: new Date(`${payload.date}T12:00:00-03:00`),
         dueDate: payload.dueDate ? new Date(`${payload.dueDate}T12:00:00-03:00`) : undefined,
@@ -84,7 +85,7 @@ export async function createExpenseMovement({ payload, user, draftId, origin = '
         entityType: 'Transaction', entityId: movementId, entityLabel: `Egreso - ${payload.concept}`,
         description: `Se creó un gasto desde ${originLabel} por ${payload.currency} ${payload.amount}.`,
         metadata: { origin, draftId: String(draftId), amount: payload.amount, currency: payload.currency,
-            vehicleId: payload.vehicleId, status: tx.status, accountAssignmentPending: accountUnassigned,
+            vehicleId: payload.vehicleId, status: tx.status, accountAssignmentPending: false,
             accountDebited: tx.accountDebitApplied }, strict: true, session });
     return tx;
 }

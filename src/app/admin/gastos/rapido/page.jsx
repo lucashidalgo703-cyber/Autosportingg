@@ -73,16 +73,15 @@ function MissingField({ question, draft, onSave, request, busy }) {
             options ? <div className="flex flex-wrap gap-2">{Object.entries(options).map(([id, label]) => <CrmButton type="button" key={id} variant="secondary" disabled={busy} onClick={() => onSave({ [field]: id })} className="!h-auto min-h-11 whitespace-normal py-2">{label}</CrmButton>)}</div> :
             field === 'category' ? <div className="flex flex-wrap gap-2">{(question.candidates || []).map(candidate => <CrmButton type="button" key={candidate.name} variant="secondary" disabled={busy} onClick={() => onSave({ category: candidate.name })} className="!h-auto min-h-11 whitespace-normal py-2">{candidate.name}</CrmButton>)}</div> :
                 <form className="space-y-3" onSubmit={event => { event.preventDefault(); onSave({ [field]: field === 'amount' ? Number(value) : value }); }}><Field label={textFieldNames[field] || 'Respuesta'}><input className={inputClass} value={value} onChange={event => setValue(event.target.value)} type={field === 'date' || field === 'dueDate' ? 'date' : field === 'amount' ? 'number' : 'text'} inputMode={field === 'amount' ? 'decimal' : 'text'} min={field === 'amount' ? '0.01' : undefined} step={field === 'amount' ? '0.01' : undefined} required disabled={busy} /></Field><CrmButton type="submit" disabled={busy || !value.trim()} className="min-h-11">Completar dato</CrmButton></form>}
-        {field === 'accountId' && <CrmButton type="button" variant="secondary" disabled={busy} onClick={() => onSave({ accountUnassigned: true, accountId: null })} className="min-h-11">Cargar sin asignar cuenta</CrmButton>}
     </section>;
 }
 
 function CorrectionForm({ draft, context, request, busy, onSave, onCancel }) {
     const [values, setValues] = useState(() => ({ ...draft.payload, amount: String(draft.payload.amount || ''), accountId: draft.payload.accountId || '', vehicleId: draft.payload.vehicleId || '' }));
-    const field = (key, value) => setValues(previous => ({ ...previous, [key]: value, ...(key === 'accountId' ? { accountUnassigned: !value } : {}), ...(['currency', 'paymentMethod'].includes(key) ? { accountId: '' } : {}) }));
+    const field = (key, value) => setValues(previous => ({ ...previous, [key]: value, ...(key === 'accountId' ? { accountUnassigned: false } : {}), ...(['currency', 'paymentMethod'].includes(key) ? { accountId: '' } : {}) }));
     const save = event => {
         event.preventDefault();
-        const expense = { ...values, amount: values.amount === '' ? null : Number(values.amount), accountId: values.accountId || null, vehicleId: values.vehicleId || null };
+        const expense = { ...values, amount: values.amount === '' ? null : Number(values.amount), accountId: values.accountId || null, accountUnassigned: false, vehicleId: values.vehicleId || null };
         if (!values.vehicleId) expense.vehicleQuery = null;
         onSave(expense);
     };
@@ -98,7 +97,7 @@ function CorrectionForm({ draft, context, request, busy, onSave, onCancel }) {
             <Field label="Medio de pago"><select className={inputClass} value={values.paymentMethod || ''} disabled={busy} required onChange={event => field('paymentMethod', event.target.value)}><option value="">Elegir medio</option>{Object.entries(methods).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
             {values.paymentMethod === 'tarjeta' && <Field label="Pago de tarjeta"><select className={inputClass} value={values.cardTiming || ''} disabled={busy} required onChange={event => field('cardTiming', event.target.value)}><option value="">Elegir estado del pago</option>{Object.entries(cardTimings).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>}
         </div>
-        <section className="space-y-2"><h3 className="text-sm font-semibold text-crm-fg">Cuenta de origen (opcional)</h3><ReferencePicker field="accountId" selected={values.accountId} onChange={id => field('accountId', id)} request={request} currency={values.currency} paymentMethod={values.paymentMethod} disabled={busy} optional /></section>
+        <section className="space-y-2"><h3 className="text-sm font-semibold text-crm-fg">Cuenta de origen: Autosport o Efectivo</h3><ReferencePicker field="accountId" selected={values.accountId} onChange={id => field('accountId', id)} request={request} currency={values.currency} paymentMethod={values.paymentMethod} disabled={busy} /></section>
         <section className="space-y-2"><h3 className="text-sm font-semibold text-crm-fg">Unidad asociada</h3><ReferencePicker field="vehicleId" selected={values.vehicleId} onChange={id => field('vehicleId', id)} request={request} disabled={busy} optional={!['workshop', 'vehicle'].includes(values.kind)} /></section>
         <details className="space-y-3"><summary className="cursor-pointer text-sm text-crm-fg-muted">Notas y vencimiento</summary><Field label="Notas"><textarea className={inputClass} value={values.notes || ''} maxLength={1500} disabled={busy} onChange={event => field('notes', event.target.value)} /></Field>{values.paymentMethod === 'tarjeta' && values.cardTiming === 'deferred' && <Field label="Vencimiento"><input className={inputClass} type="date" value={values.dueDate || ''} disabled={busy} onChange={event => field('dueDate', event.target.value)} /></Field>}</details>
         <p className="text-xs text-crm-fg-muted">Guardar la corrección actualiza el resumen. Después confirmá esa nueva versión para registrar el gasto.</p>

@@ -1,13 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
+import { isExpenseAccount } from '../../../utils/expenseAccounts';
+import { toArgentinaDateInputValue } from '../../../utils/financePresentation';
 
 export default function CompanyPaymentModal({ isOpen, onClose, onSubmit, accounts = [], isSubmitting }) {
     const [amount, setAmount] = useState('');
     const [currency, setCurrency] = useState('USD');
     const [payeeCompany, setPayeeCompany] = useState('');
     const [payeeVehicle, setPayeeVehicle] = useState('');
-    const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+    const [date, setDate] = useState(() => toArgentinaDateInputValue(new Date()));
     const [notes, setNotes] = useState('');
+    const [accountId, setAccountId] = useState('');
+    const compatibleAccounts = accounts.filter(account => isExpenseAccount(account, currency));
 
     useEffect(() => {
         if (!isOpen) {
@@ -15,8 +19,9 @@ export default function CompanyPaymentModal({ isOpen, onClose, onSubmit, account
             setCurrency('USD');
             setPayeeCompany('');
             setPayeeVehicle('');
-            setDate(new Date().toISOString().split('T')[0]);
+            setDate(toArgentinaDateInputValue(new Date()));
             setNotes('');
+            setAccountId('');
         }
     }, [isOpen]);
 
@@ -24,6 +29,8 @@ export default function CompanyPaymentModal({ isOpen, onClose, onSubmit, account
         e.preventDefault();
         if (!amount || Number(amount) <= 0) return toast.error('El monto debe ser mayor a 0');
         if (!payeeCompany) return toast.error('Debe seleccionar la empresa receptora');
+        const account = compatibleAccounts.find(item => String(item._id) === accountId);
+        if (!account) return toast.error('Seleccioná una cuenta de Autosport o Efectivo');
 
         onSubmit({
             type: 'egreso',
@@ -31,6 +38,7 @@ export default function CompanyPaymentModal({ isOpen, onClose, onSubmit, account
             concept: `Pago a ${payeeCompany}`,
             amount: Number(amount),
             currency,
+            accountId,
             payeeCompany,
             payeeVehicle,
             date,
@@ -56,7 +64,7 @@ export default function CompanyPaymentModal({ isOpen, onClose, onSubmit, account
                         </div>
                         <div className="space-y-2">
                             <label className="text-xs font-black uppercase text-crm-fg-muted">Moneda</label>
-                            <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="w-full rounded-lg border border-crm-border bg-crm-bg px-3 py-2 text-sm text-crm-fg focus:border-crm-red focus:outline-none">
+                            <select value={currency} onChange={(e) => { setCurrency(e.target.value); setAccountId(''); }} className="w-full rounded-lg border border-crm-border bg-crm-bg px-3 py-2 text-sm text-crm-fg focus:border-crm-red focus:outline-none">
                                 <option value="ARS">ARS</option>
                                 <option value="USD">USD</option>
                             </select>
@@ -86,7 +94,10 @@ export default function CompanyPaymentModal({ isOpen, onClose, onSubmit, account
 
                     <div className="space-y-2">
                         <label className="text-xs font-black uppercase text-crm-fg-muted">Cuenta Origen</label>
-                        <input type="text" readOnly value={currency === 'ARS' ? 'Caja en Pesos (ARS)' : 'Caja en Dólares (USD)'} className="w-full rounded-lg border border-crm-border bg-crm-bg/50 px-3 py-2 text-sm text-crm-fg-muted focus:outline-none cursor-not-allowed" />
+                        <select required aria-label="Cuenta origen" value={accountId} onChange={(event) => setAccountId(event.target.value)} className="w-full rounded-lg border border-crm-border bg-crm-bg px-3 py-2 text-sm text-crm-fg focus:border-crm-red focus:outline-none">
+                            <option value="">Seleccioná Autosport o Efectivo</option>
+                            {compatibleAccounts.map(account => <option key={account._id} value={account._id}>{account.name} ({account.currency})</option>)}
+                        </select>
                     </div>
 
                     <div className="space-y-2">
