@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { bootIsolatedReplica } from './isolatedReplicaHarness.js';
 
 test('alertas operativas, permisos, fechas, filtros y cierres independientes', {timeout:180000}, async () => {
-    const env=await bootIsolatedReplica();
+    const env=await bootIsolatedReplica({ initializeModels: ['AdminUser', 'Car', 'Sale', 'Client', 'Reservation', 'Account', 'LoginSession'] });
     try {
         const { seedMobileCrm }=await import('../fixtures/mobileCrmFixtures.js');
         const { seedDeliveryAlerts }=await import('../fixtures/deliveryAlertFixtures.js');
