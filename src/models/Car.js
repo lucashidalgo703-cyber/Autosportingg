@@ -193,6 +193,14 @@ const carSchema = new mongoose.Schema({
     imagePositions: [{ type: String }], // CSS object-position individual para cada imagen
     images: [{ type: String }], // Array of Cloudinary URLs
     coverImage: { type: String }, // specific cover image URL
+    marketComparable: { source:String, title:String, url:String, price:Number, currency:String, checkedAt:Date },
+    infoAutoRevision: { type: Number, default: 0 },
+    infoAutoHistory: { type: [{
+        key: String, edition: String, date: String, source: String, reference: String,
+        codia: String, version: String, year: Number, amount: Number, currency: String,
+        reviewer: String, reviewerId: String, recordedAt: Date,
+        release: { type: new mongoose.Schema({manifestSha256:String, sourceReviewer:String, sourceReviewerId:String}, {_id:false}), default:undefined }
+    }], default: undefined, select: false },
     infoAuto: {
         codia: { type: String, default: '', trim: true },
         brandName: { type: String, default: '', trim: true },
@@ -202,6 +210,7 @@ const carSchema = new mongoose.Schema({
         valor: { type: Number, default: 0 },
         currency: { type: String, default: 'ARS' },
         edicion: { type: String, default: '' },
+        quoteDate: String,
         lastSyncAt: { type: Date },
         autoSync: { type: Boolean, default: true },
         notes: { type: String, default: '' }

@@ -559,7 +559,7 @@ export default function VehicleFinancialSummary({ vehicle, onEdit, onPaymentSave
                                 </span>
                                 {Number(infoAuto?.valor) > 0 ? (
                                     <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">
-                                        <CheckCircle2 size={11} /> Vinculado
+                                        <CheckCircle2 size={11} /> Cotización cargada
                                     </span>
                                 ) : (
                                     <span className="inline-flex items-center gap-1 text-[10px] font-medium text-crm-fg-muted bg-white/5 border border-white/10 px-2 py-0.5 rounded-full">
@@ -568,19 +568,19 @@ export default function VehicleFinancialSummary({ vehicle, onEdit, onPaymentSave
                                 )}
                                 {infoAuto?.autoSync && (
                                     <span className="hidden sm:inline-flex text-[10px] font-medium text-blue-300/80 bg-blue-500/10 border border-blue-500/20 px-2 py-0.5 rounded-full">
-                                        Auto-sync mensual activo
+                                        {infoAuto?.codia ? 'Consulta automática por validar' : 'Actualización manual asistida'}
                                     </span>
                                 )}
                             </div>
                             <span className="text-[11px] text-crm-fg-muted">
                                 {infoAuto?.edicion ? `Guía oficial ${infoAuto.edicion}` : 'Guía de precios oficial de mercado (Cámara del Comercio Automotor / InfoAuto)'}
-                                {infoAuto?.lastSyncAt ? ` • Actualizado: ${new Date(infoAuto.lastSyncAt).toLocaleDateString('es-AR')}` : ''}
+                                {infoAuto?.quoteDate ? ` · Consulta ${infoAuto.quoteDate.split('-').reverse().join('/')}` : infoAuto?.lastSyncAt ? ` · Actualizado el ${new Date(infoAuto.lastSyncAt).toLocaleDateString('es-AR')}` : ''}
                             </span>
                         </div>
                     </div>
 
                     <div className="flex items-center gap-2">
-                        {Number(infoAuto?.valor) > 0 && (
+                        {Number(infoAuto?.valor) > 0 && (infoAuto?.codia || !infoAuto.quoteDate) && (
                             <button
                                 type="button"
                                 onClick={handleSyncInfoAutoQuick}

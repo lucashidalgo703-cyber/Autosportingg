@@ -71,6 +71,7 @@ import {
     getQuotaCoveredExpenses
 } from './src/services/expenseQuotaAssignmentService.js';
 import * as xlsx from 'xlsx';
+import { importDecemberQuotes } from './src/services/infoAutoDecemberRelease.js';
 import { getInfoAutoConfig, saveInfoAutoConfig, testInfoAutoConnection, fetchInfoAutoPrice, syncCarInfoAuto, syncAllStockInfoAuto } from './src/services/infoAutoService.js';
 import FinanceRecurringRule from './src/models/FinanceRecurringRule.js';
 import CashCount from './src/models/CashCount.js';
@@ -11036,6 +11037,19 @@ app.patch('/api/admin/settings', authenticateToken, requirePermission(PERMISSION
 
 // ========================================== //
 // ============== INFOAUTO API ============== //
+
+app.post('/api/admin/infoauto/lote-diciembre', authenticateToken, async (req, res) => {
+    if (req.user?.role !== 'owner') return res.status(403).json({message:'Esta carga requiere una sesión de titular.'});
+    try {
+        await connectDB();
+        const result = await importDecemberQuotes(req.body?.manifest, req.body?.action, req.user);
+        return res.json(result);
+    } catch (error) {
+        const status = [400,403,409].includes(error.status) ? error.status : 500;
+        if (status === 500) console.error('Error en el pase InfoAuto de diciembre', error.name, error.code);
+        return res.status(status).json({message:status === 500 ? 'No se pudo completar la operación. Comprobá el estado del lote.' : error.message});
+    }
+});
 // ========================================== //
 app.get('/api/admin/infoauto/config', authenticateToken, requireAnyPermission([PERMISSIONS.SETTINGS_READ, PERMISSIONS.SETTINGS_WRITE, PERMISSIONS.STOCK_READ]), async (req, res) => {
     try {

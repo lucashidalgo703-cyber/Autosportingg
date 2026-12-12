@@ -495,6 +495,7 @@ function StockInventoryPage() {
                     subtitle={stockTab === 'rotacion' ? 'Inteligencia de rotación, precios de mercado y recuperación estratégica de capital.' : stockTab === 'negotiation' ? 'Precios de contado y ganancia proyectada de las unidades disponibles.' : 'Inventario disponible para vender. Las fichas de otros estados se conservan en el historial.'}
                     actions={
                         <>
+                            {user?.role === 'owner' && <Link href="/admin/stock/infoauto" className="rounded-lg border border-crm-border bg-crm-surface px-3 py-2 text-sm font-semibold">Cotizaciones InfoAuto</Link>}
                             {user?.role === 'owner' && <Link href="/admin/agenda/publicaciones?view=prices" className="rounded-lg border border-crm-border bg-crm-surface px-3 py-2 text-sm font-semibold">Rotación Estratégica · Precios</Link>}
                             {user?.role === 'owner' && <Link href="/admin/agenda/publicaciones" className="rounded-lg border border-crm-border bg-crm-surface px-3 py-2 text-sm font-semibold">Control de publicaciones</Link>}
                             <CrmButton variant="secondary" size="sm" className="gap-2" onClick={() => window.open('/catalogo', '_blank', 'noopener,noreferrer')}>
