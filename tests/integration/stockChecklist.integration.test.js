@@ -17,7 +17,8 @@ const photos = {
     duplicateKeys: 'https://example.invalid/keys.jpg',
     cricket: '',
     wheelWrench: 'https://example.invalid/wrench.jpg',
-    officialServices: 'https://example.invalid/service.jpg'
+    officialServices: 'https://example.invalid/service.jpg',
+    asDecal: ''
 };
 const base = {
     brand: 'Ficticia', year: 2022, km: 12000, fuel: 'Nafta', condition: 'Usado',
@@ -76,7 +77,7 @@ try {
         assert.deepEqual(ids(sellerCars), expectedIds);
     });
 
-    await test('La ficha conserva los cinco controles y las fotos sin exponer datos financieros o internos', async () => {
+    await test('La ficha conserva el equipamiento anterior y sus fotos sin exponer datos financieros o internos', async () => {
         for (const cars of [await get(), await get(makeToken('ventas'))]) {
             for (const car of cars) {
                 for (const key of ['hasManuals', 'hasDuplicateKeys', 'hasCricket', 'hasWheelWrench', 'hasOfficialServices']) {
@@ -103,6 +104,28 @@ try {
         assert.equal(stored.sold, false);
         assert.equal(stored.purchasePrice, base.purchasePrice);
         assert.equal(stored.hasDuplicateKeys, 'Sí');
+    });
+
+    await test('Calco AS se puede marcar, fotografiar y desmarcar en una unidad preexistente', async () => {
+        const unitId = String(available[3]._id);
+        const seller = makeToken('ventas');
+        const findUnit = async () => (await get(seller)).find(car => String(car._id) === unitId);
+        assert.notEqual((await findUnit()).hasAsDecal, 'Sí');
+        const asDecal = 'https://example.invalid/calco-as.jpg';
+        const path = `${endpoint}/${unitId}`;
+        const added = await call('PATCH', path, { hasAsDecal: 'si', checklistPhotos: { asDecal } }, seller);
+        assert.equal(added.status, 200);
+        assert.equal(added.json.car.hasAsDecal, 'Sí');
+        assert.equal((await findUnit()).hasAsDecal, 'Sí');
+        assert.deepEqual((await findUnit()).checklistPhotos, { ...photos, asDecal });
+        const invalid = await call('PATCH', path, { hasAsDecal: 'otro' }, seller);
+        assert.equal(invalid.status, 400);
+        assert.equal((await findUnit()).hasAsDecal, 'Sí');
+        assert.equal((await call('PATCH', path, { hasAsDecal: 'No' }, seller)).status, 200);
+        const saved = await findUnit();
+        assert.equal(saved.hasAsDecal, 'No');
+        assert.equal(saved.checklistPhotos.asDecal, asDecal);
+        assert.equal(saved.hasManuals, base.hasManuals);
     });
 
     await test('Al vender una unidad desaparece al recargar y su equipamiento queda guardado en el histórico', async () => {

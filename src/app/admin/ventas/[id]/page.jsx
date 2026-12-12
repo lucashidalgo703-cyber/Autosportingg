@@ -166,6 +166,13 @@ export default function SaleDetailPage() {
         }
     };
 
+    const detailId = sale?._id;
+    useEffect(() => {
+        if (detailId && window.location.hash === '#estados-operativos') {
+            document.getElementById('estados-operativos')?.scrollIntoView({ block: 'start' });
+        }
+    }, [detailId]);
+
     if (loading && !sale) {
         return (
             <div className="flex min-h-[50vh] flex-1 items-center justify-center">
@@ -255,7 +262,9 @@ export default function SaleDetailPage() {
                 <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
                     <div className="min-w-0 space-y-4">
                         <SaleLinkedEntitiesPanel sale={sale} onUpdate={loadSale} returnTo={returnTo}/>
-                        <SaleStatusPanel sale={sale} onSave={handleSave}/>
+                        <div id="estados-operativos" className="scroll-mt-24">
+                            <SaleStatusPanel sale={sale} onSave={handleSave}/>
+                        </div>
                     </div>
                     <div className="min-w-0">
                         <SaleCommercialPanel sale={sale} onSave={handleSave} onTradeInsUpdate={updatedSale => updatedSale ? setSale(updatedSale) : loadSale()} returnTo={returnTo} planActions={{

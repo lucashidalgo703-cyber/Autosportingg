@@ -1,4 +1,5 @@
 const destinations = {
+    '/admin': 'Volver al dashboard',
     '/admin/gestoria': 'Volver a Gestoría',
     '/admin/ventas': 'Volver a Ventas',
     '/admin/mis-ventas': 'Volver a Mis Ventas',

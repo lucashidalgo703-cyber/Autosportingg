@@ -18,6 +18,7 @@ import CustomerVehicle from './src/models/CustomerVehicle.js';
 import WorkshopProvider from './src/models/WorkshopProvider.js';
 import WorkshopOrder, { canTransition } from './src/models/WorkshopOrder.js';
 import { getDashboardPendientes } from './src/services/dashboardPendientes.js';
+import { getDeliveryAlerts } from './src/services/dashboardDeliveryAlerts.js';
 import WorkshopProviderQuote from './src/models/WorkshopProviderQuote.js';
 import WorkshopEstimate from './src/models/WorkshopEstimate.js';
 import { toWorkshopProviderDto, toCustomerVehicleDto, toWorkshopOrderDto, toWorkshopProviderQuoteDto, toWorkshopEstimateDto } from './src/utils/workshopDtos.js';
@@ -504,7 +505,7 @@ const requireAnyPermission = (permissions, allowedRoles = [ROLES.OWNER, ROLES.AD
 // Routes
 app.use('/api/admin/quick-expenses', createQuickExpenseRouter({ authenticate: authenticateToken }));
 app.use('/api/admin/buyer-portal', createAdminBuyerPortalRouter({ authenticate: authenticateToken }));
-// --- STOCK CHECKLIST (Equipamiento: Manual, Duplicado, Cricket, Llave de rueda, Service al día) ---
+// --- Checklist de equipamiento del stock ---
 
 app.get('/api/admin/stock/checklist', authenticateToken, async (req, res) => {
     try {
@@ -522,7 +523,7 @@ app.get('/api/admin/stock/checklist', authenticateToken, async (req, res) => {
 
         await connectDB();
         const cars = (await Car.find({ sold: { $ne: true } })
-            .select('_id brand name model version year plateOrVin km color status sold coverImage images hasManuals hasDuplicateKeys hasCricket hasWheelWrench hasOfficialServices checklistPhotos createdAt')
+            .select('_id brand name model version year plateOrVin km color status sold coverImage images hasManuals hasDuplicateKeys hasCricket hasWheelWrench hasOfficialServices hasAsDecal checklistPhotos createdAt')
             .sort({ status: 1, brand: 1, name: 1 })
             .lean()).filter(isAvailableStock);
 
@@ -583,9 +584,15 @@ app.patch('/api/admin/stock/checklist/:id', authenticateToken, async (req, res) 
             car.hasOfficialServices = normalizeVal(req.body.hasOfficialServices);
             updates.hasOfficialServices = car.hasOfficialServices;
         }
+        if (req.body.hasAsDecal !== undefined) {
+            const decal = normalizeVal(req.body.hasAsDecal);
+            if (!['Sí', 'No'].includes(decal)) return res.status(400).json({ ok: false, message: 'Indicá Sí o No para Calco AS.' });
+            car.hasAsDecal = decal;
+            updates.hasAsDecal = decal;
+        }
         if (req.body.checklistPhotos && typeof req.body.checklistPhotos === 'object') {
             if (!car.checklistPhotos) car.checklistPhotos = {};
-            const photoKeys = ['manuals', 'duplicateKeys', 'cricket', 'wheelWrench', 'officialServices'];
+            const photoKeys = ['manuals', 'duplicateKeys', 'cricket', 'wheelWrench', 'officialServices', 'asDecal'];
             for (const pKey of photoKeys) {
                 if (req.body.checklistPhotos[pKey] !== undefined) {
                     car.checklistPhotos[pKey] = String(req.body.checklistPhotos[pKey] || '').trim();
@@ -615,6 +622,7 @@ app.patch('/api/admin/stock/checklist/:id', authenticateToken, async (req, res) 
                 hasCricket: car.hasCricket,
                 hasWheelWrench: car.hasWheelWrench,
                 hasOfficialServices: car.hasOfficialServices,
+                hasAsDecal: car.hasAsDecal,
                 checklistPhotos: car.checklistPhotos || {}
             }
         });
@@ -2232,6 +2240,18 @@ app.get('/api/admin/cars', authenticateToken, requirePermission(PERMISSIONS.STOC
 });
 
 // GET dashboard upcoming dues (vencimientos próximos)
+app.get('/api/admin/dashboard/alertas-entregas', authenticateToken, async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    try {
+        await connectDB();
+        res.json(await getDeliveryAlerts(req.user, req.query));
+    } catch (error) {
+        if ([400, 403].includes(error.status)) return res.status(error.status).json({ message: error.message });
+        console.error('No se pudieron leer las alertas operativas', error.message);
+        res.status(500).json({ message: 'No se pudieron consultar las alertas.' });
+    }
+});
+
 app.get('/api/admin/dashboard/pendientes', authenticateToken, async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     try {
@@ -9630,14 +9650,14 @@ app.get('/api/admin/notifications', authenticateToken, async (req, res) => {
         // 3. DOCUMENTACION / ENTREGAS / POSTVENTA
         if (canReadDocs || canReadPostventa) {
             const activeSales = await Sale.find({ status: { $in: ['confirmada', 'pendiente_entrega', 'entregada'] }, ...sellerScope(req.user) })
-                .select('assignedTo documentationStatus deliveryStatus status postSaleStatus createdAt estimatedDeliveryDate updatedAt')
+                .select('assignedTo documentationStatus expedienteStatus deliveryStatus actualDeliveryDate status postSaleStatus createdAt estimatedDeliveryDate updatedAt')
                 .lean();
 
             activeSales.forEach(sale => {
                 if (!isOwnerAdmin && sale.assignedTo && sale.assignedTo.toString() !== req.user?.userId) return;
 
                 // Doc
-                if (canReadDocs && sale.documentationStatus !== 'completa') {
+                if (canReadDocs && sale.documentationStatus !== 'completo' && !['entregado', 'cancelado'].includes(sale.expedienteStatus)) {
                     rawNotifs.push({
                         type: 'documentation_pending',
                         severity: 'warning',
@@ -9651,7 +9671,7 @@ app.get('/api/admin/notifications', authenticateToken, async (req, res) => {
                     });
                 }
                 // Entrega
-                if (canReadDocs && sale.deliveryStatus !== 'entregado' && sale.status !== 'borrador') {
+                if (canReadDocs && sale.deliveryStatus !== 'entregado' && sale.status !== 'entregada' && !sale.actualDeliveryDate) {
                     rawNotifs.push({
                         type: 'delivery_pending',
                         severity: 'info',

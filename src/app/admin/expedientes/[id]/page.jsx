@@ -6,6 +6,7 @@ import { ArrowLeft, Save } from 'lucide-react';
 import { useAuth } from '../../../../context/AuthContext';
 import { hasPermission, PERMISSIONS } from '../../../../utils/adminPermissions';
 import PermissionGuard from '../../../../components/crm/layout/PermissionGuard';
+import { crmReturnLabel } from '../../../../utils/crmReturnNavigation';
 import BuyerDocumentsPanel from '../../../../components/buyer-portal/BuyerDocumentsPanel';
 import BuyerDeliveryDocumentsPanel from '../../../../components/buyer-portal/BuyerDeliveryDocumentsPanel';
 import BuyerPortalAccessPanel from '../../../../components/buyer-portal/BuyerPortalAccessPanel';
@@ -22,7 +23,7 @@ export default function OperationalExpedientePage() {
     const [saving, setSaving] = useState(false);
     const canWrite = hasPermission(user, PERMISSIONS.GESTORIA_WRITE);
     const canWriteDocs = hasPermission(user, PERMISSIONS.DOCUMENTACION_WRITE);
-    const back = search.get('returnTo') === '/admin/gestoria' ? '/admin/gestoria' : '/admin/expedientes';
+    const back = ['/admin','/admin/gestoria'].includes(search.get('returnTo')) ? search.get('returnTo') : '/admin/expedientes';
     useEffect(() => {
         if (!token || !hasPermission(user, PERMISSIONS.GESTORIA_READ)) return;
         let active = true;
@@ -52,7 +53,7 @@ export default function OperationalExpedientePage() {
     }
     const inputClass = 'mt-2 min-h-11 w-full rounded-lg border border-crm-border bg-crm-bg px-3 text-sm text-crm-fg disabled:opacity-60';
     return <PermissionGuard permission={PERMISSIONS.GESTORIA_READ}><main className="mx-auto max-w-5xl space-y-5 px-4 py-6 pb-24 text-crm-fg">
-        <Link href={back} className="inline-flex min-h-11 items-center gap-2 text-sm text-crm-fg-muted"><ArrowLeft size={17}/>Volver a {back.endsWith('gestoria') ? 'Gestoría' : 'Expedientes'}</Link>
+        <Link href={back} className="inline-flex min-h-11 items-center gap-2 text-sm text-crm-fg-muted"><ArrowLeft size={17}/>{crmReturnLabel(back)}</Link>
         <h1 className="text-2xl font-bold">Expediente y documentación</h1>
         {error && <p role="alert" className="rounded-xl border border-red-400/30 bg-red-500/10 p-4 text-red-200">{error}</p>}
         {!sale && !error && <p role="status">Cargando expediente…</p>}

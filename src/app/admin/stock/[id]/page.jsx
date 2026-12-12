@@ -183,6 +183,13 @@ export default function VehicleDetailPage() {
     };
 
 
+    const detailId = vehicle?.id;
+    useEffect(() => {
+        if (!loading && detailId && window.location.hash === '#fotos-del-vehiculo') {
+            document.getElementById('fotos-del-vehiculo')?.scrollIntoView({ block: 'start' });
+        }
+    }, [detailId, loading]);
+
     if (loading) {
         return (
             <div className="flex items-center justify-center h-[50vh]">
@@ -235,7 +242,9 @@ export default function VehicleDetailPage() {
                             <VehicleFinancialSummary vehicle={vehicle} onEdit={() => setIsEditOpen(true)} onPaymentSaved={fetchCar} />
                             <VehicleOpportunityCostPanel vehicle={vehicle} />
                             <TradeInChainPanel carId={vehicle.id} onUpdated={fetchCar} />
-                            <VehicleImagesPanel vehicle={vehicle} onSaveComplete={fetchCar} />
+                            <div id="fotos-del-vehiculo" className="scroll-mt-24">
+                                <VehicleImagesPanel vehicle={vehicle} onSaveComplete={fetchCar} />
+                            </div>
                             <VehicleInfoPanel vehicle={vehicle} onEdit={() => setIsEditOpen(true)} />
                             <VehicleHistoryTimeline vehicle={vehicle} />
                         </div>

@@ -68,6 +68,7 @@ export const mapRealCarToCRM = (car) => {
         hasCricket: car.hasCricket || 'No',
         hasWheelWrench: car.hasWheelWrench || 'No',
         hasOfficialServices: car.hasOfficialServices || 'No',
+        hasAsDecal: car.hasAsDecal || 'No',
         documentation: car.documentation || {},
         documentationFiles: car.documentationFiles || {},
         infoAuto: car.infoAuto || null,

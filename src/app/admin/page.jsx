@@ -10,6 +10,7 @@ import { hasPermission, PERMISSIONS } from '../../utils/adminPermissions';
 import GeneralDashboardSote from '../../components/crm/dashboard/GeneralDashboardSote';
 import CockpitCeoSote from '../../components/crm/dashboard/CockpitCeoSote';
 import DashboardPendingPanel from '../../components/crm/dashboard/DashboardPendingPanel';
+import DeliveryAlertsPanel from '../../components/crm/dashboard/DeliveryAlertsPanel';
 import PhysicalCashEstimatePanel from '../../components/crm/dashboard/PhysicalCashEstimatePanel';
 import LoadingSkeleton from '../../components/crm/ui/LoadingSkeleton';
 
@@ -87,6 +88,7 @@ export default function AdminDashboardPage() {
             </div>
 
             <div className="mb-4 space-y-3">
+                <DeliveryAlertsPanel />
                 <DashboardPendingPanel user={user} hideAmounts={hideAmounts} stockCars={data?.cars} />
                 <PhysicalCashEstimatePanel user={user} hideAmounts={hideAmounts} />
             </div>

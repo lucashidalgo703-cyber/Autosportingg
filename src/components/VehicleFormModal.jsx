@@ -96,7 +96,7 @@ export default function VehicleFormModal({ isOpen, onClose, onSave, editingCar, 
         vehicleType: 'Auto', plateOrVin: '', color: '', purchasePrice: '', purchaseCurrency: '',
         location: 'Salón Principal', owners: '1', agencyOwned: false, ownerName: '', linkedClient: '',
         ownerPhone: '', ownerEmail: '', consignedBy: '', engineNumber: '', chassisNumber: '',
-        hasManuals: 'No', hasDuplicateKeys: 'No', hasCricket: 'No', hasWheelWrench: 'No', hasOfficialServices: 'No', publishedOnML: 'No',
+        hasManuals: 'No', hasDuplicateKeys: 'No', hasCricket: 'No', hasWheelWrench: 'No', hasOfficialServices: 'No', hasAsDecal: 'No', publishedOnML: 'No',
         publishedBy: '', mlLink: '', notes: '', visibleEnWeb: true,
         isSharedInvestment: false, investorName: '', investorPercentage: '',
         receivedAsTradeIn: false, tradeInOriginSaleId: '', tradeInOriginItemId: '',
@@ -123,6 +123,7 @@ export default function VehicleFormModal({ isOpen, onClose, onSave, editingCar, 
                     hasCricket: editingCar.hasCricket || 'No',
                     hasWheelWrench: editingCar.hasWheelWrench || 'No',
                     hasOfficialServices: editingCar.hasOfficialServices || 'No',
+                    hasAsDecal: editingCar.hasAsDecal || 'No',
                     publishedOnML: editingCar.publishedOnML || 'No',
                     visibleEnWeb: editingCar.visibleEnWeb !== undefined ? editingCar.visibleEnWeb : true,
                     isSharedInvestment: Boolean(ownership.investorName || editingCar.jointOwnership?.hasPartner || editingCar.purchasePaymentState?.isSharedInvestment || editingCar.investor?.percentage > 0),
@@ -158,7 +159,7 @@ export default function VehicleFormModal({ isOpen, onClose, onSave, editingCar, 
                     vehicleType: 'Auto', plateOrVin: '', color: '', purchasePrice: '', purchaseCurrency: '',
                     location: 'Salón Principal', owners: '1', agencyOwned: false, ownerName: '', linkedClient: '',
                     ownerPhone: '', ownerEmail: '', consignedBy: '', engineNumber: '', chassisNumber: '',
-                    hasManuals: 'No', hasDuplicateKeys: 'No', hasCricket: 'No', hasWheelWrench: 'No', hasOfficialServices: 'No', publishedOnML: 'No',
+                    hasManuals: 'No', hasDuplicateKeys: 'No', hasCricket: 'No', hasWheelWrench: 'No', hasOfficialServices: 'No', hasAsDecal: 'No', publishedOnML: 'No',
                     publishedBy: '', mlLink: '', notes: '', visibleEnWeb: true,
                     isSharedInvestment: false, investorName: '', investorPercentage: '',
                     receivedAsTradeIn: false, tradeInOriginSaleId: '', tradeInOriginItemId: '',
@@ -861,6 +862,7 @@ export default function VehicleFormModal({ isOpen, onClose, onSave, editingCar, 
                                 <div><InputLabel>Manuales</InputLabel><SelectInput name="hasManuals" value={formData.hasManuals} onChange={handleChange} options={['No', 'Sí', 'Parcial']} /></div>
                                 <div><InputLabel>Duplicado de llaves</InputLabel><SelectInput name="hasDuplicateKeys" value={formData.hasDuplicateKeys} onChange={handleChange} options={['No', 'Sí', 'Parcial']} /></div>
                                 <div><InputLabel>Cricket</InputLabel><SelectInput name="hasCricket" value={formData.hasCricket} onChange={handleChange} options={['No', 'Sí', 'Parcial']} /></div>
+                                <div><InputLabel>Calco AS</InputLabel><SelectInput name="hasAsDecal" value={formData.hasAsDecal} onChange={handleChange} options={['No', 'Sí']} /></div>
                                 <div><InputLabel>Llave de rueda</InputLabel><SelectInput name="hasWheelWrench" value={formData.hasWheelWrench} onChange={handleChange} options={['No', 'Sí', 'Parcial']} /></div>
                                 <div><InputLabel>Service al día</InputLabel><SelectInput name="hasOfficialServices" value={formData.hasOfficialServices} onChange={handleChange} options={['No', 'Sí', 'Parcial']} /></div>
                             </div>

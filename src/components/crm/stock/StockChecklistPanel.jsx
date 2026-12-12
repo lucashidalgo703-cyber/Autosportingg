@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { 
     Search, CheckCircle2, AlertCircle, RefreshCw, 
-    Car as CarIcon, Key, BookOpen, Wrench, ShieldCheck,
+    Car as CarIcon, Key, BookOpen, Wrench, ShieldCheck, Sticker,
     X, CheckSquare, Square, Camera, Upload, Trash2, Eye
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -15,7 +15,8 @@ const CHECKLIST_ITEMS = [
     { key: 'hasDuplicateKeys', photoKey: 'duplicateKeys', label: 'Duplicado de llaves', shortLabel: 'Duplicado', icon: Key, desc: 'Segunda llave o copia original' },
     { key: 'hasCricket', photoKey: 'cricket', label: 'Cricket', shortLabel: 'Cricket', icon: CarIcon, desc: 'Cricket / gato elevador de auxilio' },
     { key: 'hasWheelWrench', photoKey: 'wheelWrench', label: 'Llave de rueda', shortLabel: 'Llave de rueda', icon: Wrench, desc: 'Llave cruz o tubo para tuercas' },
-    { key: 'hasOfficialServices', photoKey: 'officialServices', label: 'Service al día', shortLabel: 'Service al día', icon: ShieldCheck, desc: 'Historial de mantenimiento o libreta oficial al día' }
+    { key: 'hasOfficialServices', photoKey: 'officialServices', label: 'Service al día', shortLabel: 'Service al día', icon: ShieldCheck, desc: 'Historial de mantenimiento o libreta oficial al día' },
+    { key: 'hasAsDecal', photoKey: 'asDecal', label: 'Calco AS', shortLabel: 'Calco AS', icon: Sticker, desc: 'Calco de AutoSporting colocado en la unidad' }
 ];
 
 const isItemChecked = (val) => val === 'Sí' || val === 'Si' || val === true;
@@ -29,20 +30,7 @@ export default function StockChecklistPanel() {
 
     // Modal para editar vehículo clickeado
     const [modalCar, setModalCar] = useState(null);
-    const [modalForm, setModalForm] = useState({
-        hasManuals: false,
-        hasDuplicateKeys: false,
-        hasCricket: false,
-        hasWheelWrench: false,
-        hasOfficialServices: false,
-        checklistPhotos: {
-            manuals: '',
-            duplicateKeys: '',
-            cricket: '',
-            wheelWrench: '',
-            officialServices: ''
-        }
-    });
+    const [modalForm, setModalForm] = useState(null);
     const [modalSaving, setModalSaving] = useState(false);
     const [uploadingItemKey, setUploadingItemKey] = useState(null);
 
@@ -135,20 +123,12 @@ export default function StockChecklistPanel() {
     // Abrir modal al hacer click en el auto
     const handleOpenModal = (car) => {
         setModalCar(car);
-        setModalForm({
-            hasManuals: isItemChecked(car.hasManuals),
-            hasDuplicateKeys: isItemChecked(car.hasDuplicateKeys),
-            hasCricket: isItemChecked(car.hasCricket),
-            hasWheelWrench: isItemChecked(car.hasWheelWrench),
-            hasOfficialServices: isItemChecked(car.hasOfficialServices),
-            checklistPhotos: {
-                manuals: car.checklistPhotos?.manuals || '',
-                duplicateKeys: car.checklistPhotos?.duplicateKeys || '',
-                cricket: car.checklistPhotos?.cricket || '',
-                wheelWrench: car.checklistPhotos?.wheelWrench || '',
-                officialServices: car.checklistPhotos?.officialServices || ''
-            }
-        });
+        const form = { checklistPhotos: {} };
+        for (const { key, photoKey } of CHECKLIST_ITEMS) {
+            form[key] = isItemChecked(car[key]);
+            form.checklistPhotos[photoKey] = car.checklistPhotos?.[photoKey] || '';
+        }
+        setModalForm(form);
     };
 
     const handleModalToggle = (fieldKey) => {
@@ -221,14 +201,20 @@ export default function StockChecklistPanel() {
         if (!modalCar) return;
         setModalSaving(true);
 
-        const payload = {
-            hasManuals: modalForm.hasManuals ? 'Sí' : 'No',
-            hasDuplicateKeys: modalForm.hasDuplicateKeys ? 'Sí' : 'No',
-            hasCricket: modalForm.hasCricket ? 'Sí' : 'No',
-            hasWheelWrench: modalForm.hasWheelWrench ? 'Sí' : 'No',
-            hasOfficialServices: modalForm.hasOfficialServices ? 'Sí' : 'No',
-            checklistPhotos: modalForm.checklistPhotos || {}
-        };
+        const payload = {};
+        const photos = {};
+        for (const { key, photoKey } of CHECKLIST_ITEMS) {
+            if (modalForm[key] !== isItemChecked(modalCar[key])) payload[key] = modalForm[key] ? 'Sí' : 'No';
+            if (modalForm.checklistPhotos[photoKey] !== (modalCar.checklistPhotos?.[photoKey] || '')) {
+                photos[photoKey] = modalForm.checklistPhotos[photoKey];
+            }
+        }
+        if (Object.keys(photos).length) payload.checklistPhotos = photos;
+        if (!Object.keys(payload).length) {
+            setModalCar(null);
+            setModalSaving(false);
+            return;
+        }
 
         try {
             const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
@@ -243,7 +229,7 @@ export default function StockChecklistPanel() {
             });
             const data = await res.json();
             if (data.ok) {
-                setCars(prev => prev.map(c => c._id === modalCar._id ? { ...c, ...payload } : c));
+                setCars(prev => prev.map(c => c._id === modalCar._id ? { ...c, ...data.car } : c));
                 toast.success(`Equipamiento guardado: ${modalCar.brand} ${modalCar.name || modalCar.model}`);
                 setModalCar(null);
             } else {
@@ -297,7 +283,7 @@ export default function StockChecklistPanel() {
                                 Control de Equipamiento de Stock
                             </h2>
                             <p className="text-xs text-zinc-400 mt-0.5">
-                                Registrá y adjuntá fotos de manuales, llaves duplicadas, cricket, llave de rueda y services de cada unidad.
+                                Revisá los seis controles de cada unidad y adjuntá fotos cuando corresponda.
                             </p>
                         </div>
                     </div>
@@ -424,7 +410,7 @@ export default function StockChecklistPanel() {
                 <div className="space-y-3.5">
                     {filteredCars.map((car) => {
                         const completeCount = countCompleted(car);
-                        const isAllComplete = completeCount === 5;
+                        const isAllComplete = completeCount === CHECKLIST_ITEMS.length;
                         const photoUrl = (Array.isArray(car.images) && car.images[0]) || car.coverImage || null;
                         const photosCount = countPhotos(car);
 
@@ -488,8 +474,8 @@ export default function StockChecklistPanel() {
                                         </div>
                                     </div>
 
-                                    {/* 5 Chips de equipamiento con indicador de foto */}
-                                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 flex-grow">
+                                    {/* Controles de equipamiento y fotos */}
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2 flex-grow">
                                         {CHECKLIST_ITEMS.map((item) => {
                                             const Icon = item.icon;
                                             const checked = isItemChecked(car[item.key]);
@@ -499,6 +485,7 @@ export default function StockChecklistPanel() {
                                                 <button
                                                     key={item.key}
                                                     type="button"
+                                                    aria-pressed={checked}
                                                     disabled={savingId === car._id}
                                                     onClick={(e) => handleQuickToggle(car._id, item.key, e)}
                                                     className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-1.5 transition-all ${
@@ -540,7 +527,7 @@ export default function StockChecklistPanel() {
                                                 ? 'bg-amber-500/15 border-amber-500/30 text-amber-400'
                                                 : 'bg-rose-500/15 border-rose-500/30 text-rose-400'
                                         }`}>
-                                            {completeCount} / 5
+                                            {completeCount} / {CHECKLIST_ITEMS.length}
                                         </span>
                                         <span className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-300 group-hover:text-white bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 px-3 py-1.5 rounded-xl transition-colors">
                                             <Camera size={13} className="text-red-500" />
@@ -763,7 +750,7 @@ export default function StockChecklistPanel() {
                         {/* Footer del modal con botones de acción */}
                         <div className="flex items-center justify-between gap-3 p-5 sm:p-6 border-t border-zinc-800 bg-zinc-900/60 shrink-0">
                             <span className="text-xs text-zinc-400">
-                                {CHECKLIST_ITEMS.filter(it => modalForm[it.key]).length} de 5 elementos completos
+                                {CHECKLIST_ITEMS.filter(it => modalForm[it.key]).length} de {CHECKLIST_ITEMS.length} elementos completos
                             </span>
                             <div className="flex items-center gap-3">
                                 <CrmButton

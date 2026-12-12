@@ -50,6 +50,8 @@ export default function HelpTour() {
     const tourData = TOUR_CONTENT[userRole] || TOUR_CONTENT['ventas'];
 
     useEffect(() => {
+        // A direct link to a specific control should leave that control unobstructed.
+        if (window.location.hash === '#alertas-de-fotos-y-entregas') return;
         if (user?.id) {
             const hasSeen = localStorage.getItem(`autosporting_tour_seen_${user.id}`);
             if (!hasSeen) {
