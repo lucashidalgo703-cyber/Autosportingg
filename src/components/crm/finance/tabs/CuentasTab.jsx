@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { Plus, Trash2, Edit2, Loader2, X, History, AlertTriangle } from 'lucide-react';
 import AccountMovementsModal from '../AccountMovementsModal';
+import OwnerDebtAccounts from '../OwnerDebtAccounts';
 import ConfirmModal from '../../ui/ConfirmModal';
 import CrmModal from '../../ui/CrmModal';
 
@@ -100,6 +101,7 @@ export default function CuentasTab({ balances, accounts = [], fetchAccounts, cre
                 </div>
             </div>
 
+            <OwnerDebtAccounts />
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {accounts.filter(a => a.isActive !== false).map(account => (
                     <div key={account._id} className="rounded-xl border border-crm-border bg-crm-bg p-5 flex flex-col justify-between">

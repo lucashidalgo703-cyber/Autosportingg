@@ -78,6 +78,7 @@ import CashCount from './src/models/CashCount.js';
 import { createPhysicalCashEstimateRouter } from './src/routes/physicalCashEstimateRoutes.js';
 import DailyCashClose from './src/models/DailyCashClose.js';
 import BankReconciliation from './src/models/BankReconciliation.js';
+import { readLedgers, appendLedgerEntry, availablePayments } from './src/services/ownerDebtLedger.js';
 import { uploadScreenshotReconciliation, confirmReconciliationDecisions, getPopulatedReconciliation, loadCandidateTransactions, findBestMatchingTransaction, updateTransactionUserDetail } from './src/services/bankReconciliationService.js';
 import { extractMovementsFromScreenshots } from './src/services/bankScreenshotExtractor.js';
 import Settlement from './src/models/Settlement.js';
@@ -4123,6 +4124,23 @@ app.get('/api/stats/dashboard', authenticateToken, async (req, res) => {
 
 // --- FINANCE ACCOUNTS ROUTES ---
 // Admin Accounts Routes (Secure)
+const ownerLedgerEndpoint = run => async (req, res) => {
+    try {
+        if (req.user.role !== ROLES.OWNER) return res.sendStatus(403);
+        await connectDB();
+        res.json(await run(req));
+    } catch (err) {
+        if (err.code === 11000 || err.name === 'VersionError') return res.status(409).json({ message: 'La cuenta cambió. Actualizá antes de continuar.' });
+        res.status(err.status || 500).json({ message: err.status ? err.message : 'No se pudo consultar o guardar la deuda.' });
+    }
+};
+app.get('/api/admin/finance/my-ledgers', authenticateToken, ownerLedgerEndpoint(req => readLedgers(req.user)));
+app.get('/api/admin/finance/my-ledgers/:id/payments', authenticateToken, ownerLedgerEndpoint(req => availablePayments(req.user, req.params.id)));
+app.post('/api/admin/finance/my-ledgers/:id/entries', authenticateToken, ownerLedgerEndpoint(async req => {
+    await appendLedgerEntry(req.user, req.params.id, req.body || {});
+    return { ok: true };
+}));
+
 app.get('/api/admin/accounts', authenticateToken, requirePermission(PERMISSIONS.CAJA_READ), async (req, res) => {
     try {
         await connectDB();
