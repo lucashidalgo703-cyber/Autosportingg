@@ -56,7 +56,7 @@ export function projectOwnerHistory({ user, sales, plan, cars }) {
         if (!active(sale) || held.has(id(sale))) continue;
         const share = commissionShare(sale.vehicleId, sale.profitability?.agencySharePercentage);
         if (share == null) changes[id(sale)] = { blocked: true };
-        else if (share !== sale.profitability?.agencySharePercentage) changes[id(sale)] = { share };
+        else if (share < 100 || share !== sale.profitability?.agencySharePercentage) changes[id(sale)] = { share };
     }
     for (const rule of plan.lines) {
         const sale = own.get(rule.saleId);
@@ -67,7 +67,8 @@ export function projectOwnerHistory({ user, sales, plan, cars }) {
         }
         changes[rule.saleId] = {
             share: rule.share, expenses: rule.expenses, trades: rule.trades.length ? rule.trades : null,
-            note: rule.note, confirmed: rule.confirmed
+            // Show the currently matched installments instead of a stale historical note.
+            note: rule.confirmedCollections ? undefined : rule.note, confirmed: rule.confirmed
         };
     }
     for (const line of plan.supplements) {

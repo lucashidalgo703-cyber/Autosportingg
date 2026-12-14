@@ -49,8 +49,33 @@ export function estimateCommission(sale, basis, rate) {
 const idOf = value => String(value?._id || value || '');
 const plateOf = value => String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
+const activeSale = sale => ['confirmada', 'pendiente_entrega', 'entregada'].includes(sale.status);
+
+// Fetch collection evidence only for unique resales downstream of an owner's sale.
+// Never infer ownership or a link from a name, date, price or license plate.
+export function linkedResales(own, history) {
+    const byCar = new Map();
+    for (const sale of history) {
+        const car = idOf(sale.vehicleId);
+        if (car && activeSale(sale)) byCar.set(car, byCar.has(car) ? null : sale);
+    }
+    const queue = own.filter(activeSale);
+    const seen = new Set(queue.map(idOf));
+    const resales = [];
+    for (const sale of queue) {
+        for (const trade of sale.tradeIns || []) {
+            const next = byCar.get(idOf(trade.linkedStockCarId));
+            if (!next || seen.has(idOf(next))) continue;
+            seen.add(idOf(next));
+            queue.push(next);
+            resales.push(next);
+        }
+    }
+    return resales;
+}
+
 // Trace stock IDs across sellers and months. A plate match alone cannot prove a resale.
-export function commissionContext(sale, history, visited = new Set()) {
+export function commissionContext(sale, history, visited = new Set(), review = null) {
     if (visited.has(sale._id)) return 'Revisar vínculo circular';
     const seen = new Set(visited).add(sale._id);
     const notes = [];
@@ -62,8 +87,12 @@ export function commissionContext(sale, history, visited = new Set()) {
         const matches = history.filter(s => ['confirmada', 'pendiente_entrega', 'entregada'].includes(s.status)
             && id && idOf(s.vehicleId) === id);
         if (matches.length === 1) {
-            const next = commissionContext(matches[0], history, seen);
-            notes.push(name + ' vendido' + (next ? ' → ' + next : ' · verificar cobro'));
+            const next = commissionContext(matches[0], history, seen, review);
+            const status = review?.linkedCollections?.[idOf(matches[0])];
+            const detail = status === 'collected' ? ' · diferencia respaldada'
+                : status === 'pending' ? ' · cuotas pendientes'
+                : status || !next ? ' · verificar cobro' : '';
+            notes.push(name + ' vendido' + detail + (next ? ' → ' + next : ''));
         } else {
             const plate = plateOf(trade.plate);
             const alternative = plate.length >= 6 && history.some(s => s.status !== 'cancelada'
@@ -82,9 +111,12 @@ export function commissionContext(sale, history, visited = new Set()) {
 export function cycleCollected(sale, history, review, visited = new Set()) {
     const key = String(sale._id);
     const evidence = review?.rows?.[key];
-    if (!evidence || visited.has(key) || evidence.pending || evidence.manual) return false;
-    if (!evidence.confirmed && (evidence.expected == null || evidence.expected < 0 ||
-        evidence.gap !== 0 || evidence.unlinkedDeposit !== 0 || evidence.warnings.length)) return false;
+    if (visited.has(key) || sale.commissionBlocked || !activeSale(sale)) return false;
+    if (evidence) {
+        if (evidence.pending || evidence.manual || evidence.refunded) return false;
+        if (!evidence.confirmed && (evidence.expected == null || evidence.expected < 0 ||
+            evidence.gap !== 0 || evidence.unlinkedDeposit !== 0 || evidence.warnings.length)) return false;
+    } else if (review?.linkedCollections?.[key] !== 'collected') return false;
     const trades = sale.tradeIns || [];
     if (!trades.length) return !sale.tradeInTotalAmount && sale.paymentMethod !== 'permuta';
     if (!sale.tradeInTotalAmount) return false;
@@ -105,10 +137,11 @@ export function commissionSummary(sales, basis, rate, history = sales, review = 
     const groups = {};
     let missing = 0;
     for (const sale of sales) {
+        if (Object.hasOwn(review?.linkedCollections || {}, idOf(sale))) continue;
         const row = estimateCommission(sale, basis, rate);
         if (!row || rows.has(sale._id)) continue;
         const evidence = review?.rows?.[sale._id];
-        const context = commissionContext(sale, history);
+        const context = commissionContext(sale, history, new Set(), review);
         let group = 'Cobro respaldado';
         if (row.reason || !evidence) group = 'Sin validar';
         else if (sale.tradeIns?.length || sale.tradeInTotalAmount > 0 || sale.paymentMethod === 'permuta') {

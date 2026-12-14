@@ -16,6 +16,15 @@ const getBaseUrl = () => {
     return '';
 };
 
+export async function readCommissionReview(signal) {
+    const res = await fetch(`${getBaseUrl()}/api/admin/sales?scope=commission-review`, {
+        headers: getAuthHeader(), cache: 'no-store', signal
+    });
+    const data = res.ok ? await parseResponseSafe(res) : null;
+    if (!data?.review?.rows || !Array.isArray(data.sales)) throw new Error('No se pudieron verificar las comisiones.');
+    return data;
+}
+
 export function useAdminSales() {
     const [sales, setSales] = useState([]);
     const [loading, setLoading] = useState(false);
@@ -25,13 +34,16 @@ export function useAdminSales() {
         setLoading(true);
         setError(null);
         try {
+            if (filters.scope === 'commission-review') {
+                const data = await readCommissionReview();
+                setSales(data.sales);
+                return data;
+            }
             const queryParams = new URLSearchParams();
             if (filters?.vehicleId) queryParams.append('vehicleId', filters.vehicleId);
             if (filters?.clientId) queryParams.append('clientId', filters.clientId);
             if (filters?.leadId) queryParams.append('leadId', filters.leadId);
             if (filters?.status) queryParams.append('status', filters.status);
-            const review = filters.scope === 'commission-review';
-            if (review) queryParams.set('scope', filters.scope);
 
             const endpoint = filters?.scope === 'gestoria' ? '/api/admin/gestoria/sales' : '/api/admin/sales';
             const res = await fetch(`${getBaseUrl()}${endpoint}?${queryParams.toString()}`, {
@@ -45,10 +57,6 @@ export function useAdminSales() {
             }
 
             const data = await parseResponseSafe(res);
-            if (review && !Array.isArray(data)) {
-                setSales(data.sales);
-                return data;
-            }
             setSales(data);
             return data;
         } catch (err) {

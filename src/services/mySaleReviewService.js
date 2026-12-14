@@ -1,6 +1,6 @@
 import Car from '../models/Car.js';
 import { projectOwnerHistory, reconcileOwnerEvidence } from './ownerCommissionProjection.js';
-import { commissionHistory } from '../utils/mySaleCommission.js';
+import { commissionHistory, linkedResales } from '../utils/mySaleCommission.js';
 import Account from '../models/Account.js';
 import FixedExpense from '../models/FixedExpense.js';
 import Installment from '../models/Installment.js';
@@ -21,15 +21,26 @@ export async function loadMySaleReview(user, sales, previewPlan = null) {
     const projection = projectOwnerHistory({ user, sales, cars, plan: plan || {
         _id: owner, version: 1, exclude: [], lines: [], supplements: []
     } });
-    const own = commissionHistory(sales, projection).filter(s => isMySaleOrReservation(s, user));
-    const saleIds = own.filter(s => !s.commissionOnly).map(s => s._id);
-    const reservations = own.map(s => s.reservationId).filter(Boolean);
+    const history = commissionHistory(sales, projection);
+    const own = history.filter(s => isMySaleOrReservation(s, user));
+    const linkedSales = linkedResales(own, history);
+    const scoped = [...own, ...linkedSales].filter(s => !s.commissionOnly);
+    const saleIds = scoped.map(s => s._id);
+    const reservations = scoped.map(s => s.reservationId?._id || s.reservationId).filter(Boolean);
+    // Keep the exact receipt and installment references on the server.
+    const confirmedCollections = new Map();
+    for (const rule of plan?.lines || []) {
+        const change = projection.changes[rule.saleId];
+        if (rule.confirmedCollections && change && !change.blocked) {
+            confirmedCollections.set(rule.saleId, rule.confirmedCollections);
+        }
+    }
     // The ordinary fixed-expense listing materializes a monthly instance.
     // This owner preview must never create one.
     const [accounts, rules, installments, settlements] = await Promise.all([
         Account.find({ isActive: { $ne: false } }).select('name isActive currency balance').lean(),
         FixedExpense.find().select('isActive startPeriod currency amount instances.period instances.status instances.currency instances.amount').lean(),
-        Installment.find({ saleId: { $in: saleIds }, status: { $ne: 'anulada' } }).select('saleId currency status amount paidAmount').lean(),
+        Installment.find({ saleId: { $in: saleIds }, status: { $ne: 'anulada' } }).select('saleId installmentNumber currency status amount paidAmount').lean(),
         Settlement.find({ status: { $ne: 'anulada' } }).select('includedSales.saleId paymentInfo.transactionId status').lean()
     ]);
     const transactions = await Transaction.find({ $or: [
@@ -41,7 +52,7 @@ export async function loadMySaleReview(user, sales, previewPlan = null) {
             { category: /com(?:i?s|ic)ion/i }, { description: /com(?:i?s|ic)ion/i }
         ] }
     ] }).select('saleId reservationId installmentId status type currency amount paymentDestination gestoriaId source concept description category beneficiary accountId accountAssignmentStatus accountDebitApplied date idempotencyKey').lean();
-    const review = reviewCommissions({ user, sales: own, transactions, accounts, rules, installments, settlements,
+    const review = reviewCommissions({ user, sales: own, linkedSales, confirmedCollections, transactions, accounts, rules, installments, settlements,
         ignoredPayments: plan?.ignoredPayments, period: getMonthPeriod() });
     return reconcileOwnerEvidence(review, projection, plan || {});
 }

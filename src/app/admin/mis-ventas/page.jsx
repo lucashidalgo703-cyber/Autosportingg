@@ -2,7 +2,7 @@
 import toast from 'react-hot-toast';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Plus, ShieldAlert } from 'lucide-react';
-import { useAdminSales } from '../../../hooks/useAdminSales';
+import { useAdminSales, readCommissionReview } from '../../../hooks/useAdminSales';
 import { useAdminReservations } from '../../../hooks/useAdminReservations';
 import { useAuth } from '../../../context/AuthContext';
 import SalesFilters from '../../../components/crm/sales/SalesFilters';
@@ -68,7 +68,9 @@ export default function MisVentasPage() {
     const pageError = isReservationsTab ? reservationsError : error;
 
     const [review, setReview] = useState(null);
+    const [reviewStale, setReviewStale] = useState(false);
     const loadData = async () => {
+        setReviewStale(false);
         setReview(null);
         const [salesData, reservationsData] = await Promise.all([
             fetchSales(user?.role === 'owner' ? { scope: 'commission-review' } : {}),
@@ -107,6 +109,42 @@ export default function MisVentasPage() {
     useEffect(() => {
         if (user?.role) loadData();
     }, [user?.id, user?.role]);
+
+    // Keep filters and the open detail intact. A foreground reload cancels
+    // any outstanding background read before it can overwrite newer data.
+    const autoReview = user?.role === 'owner' && !!review && !loading && !isReservationsTab;
+    useEffect(() => {
+        if (!autoReview) return;
+        let pending;
+        const refresh = async () => {
+            if (document.hidden || pending) return;
+            const controller = new AbortController();
+            pending = controller;
+            const timeout = window.setTimeout(() => controller.abort(), 30000);
+            try {
+                const data = await readCommissionReview(controller.signal);
+                if (!pending || controller.signal.aborted) return;
+                setAllSales(data.sales);
+                setReview(data.review);
+                setReviewStale(false);
+            } catch {
+                if (pending) setReviewStale(true);
+            } finally {
+                window.clearTimeout(timeout);
+                pending = null;
+            }
+        };
+        const timer = window.setInterval(refresh, 60000);
+        document.addEventListener('visibilitychange', refresh);
+        window.addEventListener('focus', refresh);
+        return () => {
+            window.clearInterval(timer);
+            document.removeEventListener('visibilitychange', refresh);
+            window.removeEventListener('focus', refresh);
+            pending?.abort();
+            pending = null;
+        };
+    }, [user?.id, autoReview]);
 
     const getIsOverdue = (reservation) => {
         if (!reservation.expiresAt) return false;
@@ -433,6 +471,9 @@ export default function MisVentasPage() {
                         </>
                     ) : (
                         <>
+                            {reviewStale && autoReview && <p role="status" className="text-sm text-amber-300">
+                                Se muestra el último cálculo de comisiones. Se volverá a intentar la actualización en un minuto.
+                            </p>}
                             {commissions && commissions.rows.size > 0 && (
                                 <CommissionReview commissions={commissions} review={review} user={user}
                                     rate={rate} setRate={setRate}/>

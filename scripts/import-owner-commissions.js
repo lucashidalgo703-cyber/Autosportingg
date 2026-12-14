@@ -24,7 +24,7 @@ export async function importOwnerCommissions(input, approval = null) {
     const ids = refs.map(r => r.saleId);
     assert.equal(new Set(ids).size, ids.length);
     const saleRows = await Sale.find({ _id: { $in: ids } })
-        .select('assignedTo salesperson salespersonId user vehicleId status salePrice saleCurrency exchangeRate saleExpenses commissionSettings tradeIns tradeInTotalAmount paymentMethod reservationId financingDetails')
+        .select('assignedTo salesperson salespersonId user vehicleId status salePrice saleCurrency exchangeRate saleExpenses commissionSettings tradeIns tradeInTotalAmount paymentMethod reservationId financingDetails installmentsCount depositAppliedCurrency depositAppliedAmount')
         .populate('vehicleId', 'name brand year plateOrVin investor jointOwnership agencyOwned consignedBy isSharedInvestment origin origen purchasePaymentState.isSharedInvestment purchasePaymentState.partnerPercentage purchasePrice currency purchaseCurrency tradeInOrigin expenses status')
         .populate('reservationId', 'depositAmount depositCurrency')
         .lean();
@@ -37,7 +37,7 @@ export async function importOwnerCommissions(input, approval = null) {
     // Match the legacy trade-in fallback of the sales API and refuse a stale
     // owner history. A changed roster requires a new review before activation.
     const remaining = await Sale.find({ _id: { $nin: ids }, status: { $ne: 'cancelada' } })
-        .select('assignedTo salesperson salespersonId user status vehicleId tradeIns saleCurrency')
+        .select('assignedTo salesperson salespersonId user status vehicleId tradeIns saleCurrency salePrice tradeInTotalAmount paymentMethod exchangeRate reservationId financingDetails installmentsCount depositAppliedCurrency depositAppliedAmount')
         .populate('vehicleId', 'year plateOrVin').lean();
     assert(!remaining.some(s => ['confirmada', 'pendiente_entrega', 'entregada'].includes(s.status)
         && isMySaleOrReservation(s, user)), 'Se agregaron ventas del titular. Actualizar el corte.');
@@ -69,7 +69,14 @@ export async function importOwnerCommissions(input, approval = null) {
     const review = await loadMySaleReview(user, [...saleRows, ...remaining], plan);
     assert.deepEqual(review.projection.issues, []);
     const sales = commissionHistory(saleRows, review.projection);
-    const summary = commissionSummary(sales, 'agency', 5, sales, review);
+    for (const line of plan.lines) {
+        if (!line.confirmedCollections) continue;
+        const evidence = review.rows[line.saleId];
+        assert(evidence?.includedDeposit, 'Revisar la entrega y la seña confirmadas');
+        const numbers = line.confirmedCollections.installments.map(c => c.number).sort((a, b) => a - b);
+        assert.deepEqual(evidence.confirmedInstallments, numbers, 'Revisar las cuotas confirmadas del corte');
+    }
+    const summary = commissionSummary(sales, 'agency', 5, [...sales, ...remaining], review);
     assert.equal(summary.missing, 0);
     const checks = { count: summary.rows.size, totals: summary.totals,
         net: summary.afterAdvances, groups: summary.groups, allocation: summary.allocation };

@@ -21,12 +21,18 @@ export function SaleCommission({ row }) {
                     {e.note && <p className="text-crm-fg">{e.note}</p>}
                     {e.confirmed && <div className="text-emerald-300">Diferencia confirmada por el titular</div>}
                     <div>Cobros netos vinculados · {money(e.currency, e.cash)}</div>
+                    {e.includedDeposit && <div>Seña incluida en la entrega</div>}
+                    {e.confirmedInstallmentAmount > 0 && <div className="text-emerald-300">
+                        {e.confirmedInstallments.length === 1 ? 'Cuota ' : 'Cuotas '}
+                        {new Intl.ListFormat('es-AR').format(e.confirmedInstallments.map(String))}
+                        {' · Confirmación del titular por '}{money(e.currency, e.confirmedInstallmentAmount)}
+                    </div>}
                     {e.trade > 0 && <div>Toma · {money(e.currency, e.trade)}</div>}
                     {e.unlinkedDeposit > 0 && <div>Seña sin ingreso vinculado · {money(e.currency, e.unlinkedDeposit)}</div>}
                     {e.manualAmount > 0 && <div>Pagos manuales sin ingreso vinculado · {money(e.currency, e.manualAmount)}</div>}
                     {e.unpaidAmount > 0 && <div>Cuotas pendientes · {money(e.currency, e.unpaidAmount)}</div>}
                     {e.expected < 0 && <div>Diferencia a favor del cliente · {money(e.currency, -e.expected)}</div>}
-                    {!e.confirmed && e.gap != null && e.gap !== 0 && e.expected >= 0 && <div>Diferencia a revisar · {money(e.currency, e.gap)}</div>}
+                    {!e.confirmed && e.gap != null && e.gap !== 0 && e.gap !== e.unpaidAmount && e.expected >= 0 && <div>Diferencia a revisar · {money(e.currency, e.gap)}</div>}
                     {e.reversed > 0 && <div>Cobros anulados excluidos · {e.reversed}</div>}
                     {e.warnings.map(note => <div key={note}>{note}</div>)}
                     {e.payments.map((p, i) => <div key={i}>{paymentLabel(p)}</div>)}
@@ -108,7 +114,7 @@ export default function CommissionReview({ commissions, review, user, rate, setR
                     </div>
                 ))}
             </div>
-            <p className="m-0 text-xs leading-5 text-crm-fg-muted">Solo ganancias positivas. Incluye tomas y cuotas pendientes. Abrí el detalle de cada vehículo para revisar sus cobros. Falta de respaldo en el CRM no implica deuda del cliente.</p>
+            <p className="m-0 text-xs leading-5 text-crm-fg-muted">Solo ganancias positivas. Incluye tomas y cuotas pendientes. Las reventas de otros vendedores solo actualizan el estado del cobro. Abrí el detalle de cada vehículo para revisar sus cobros. Falta de respaldo en el CRM no implica deuda del cliente.</p>
             <CashReview review={review} afterAdvances={commissions.afterAdvances} allocation={commissions.allocation}/>
         </section>
     );

@@ -81,6 +81,35 @@ try {
         } finally { await browser.close(); }
     }
     assert.deepEqual(await snapshot(), before);
+    // In this isolated replica a sale with a different assigned seller has the
+    // owner's display name. It may close a trade, but never earn a second fee.
+    const rawLegacy = await Sale.collection.findOne({ _id: legacy._id });
+    await Sale.collection.updateOne({ _id: legacy._id }, { $set: {
+        tradeIns: [{ linkedStockCarId: other.vehicleId, estimatedValue: legacy.salePrice, currency: 'ARS' }],
+        tradeInTotalAmount: legacy.salePrice, paymentMethod: 'permuta'
+    } });
+    const chain = async (state, group) => {
+        const snapshotBefore = await snapshot();
+        const { json: data } = await get(1);
+        assert.deepEqual(data.review.linkedCollections, { [other._id]: state });
+        assert(!data.review.rows[other._id]);
+        const own = data.sales.filter(s => data.review.rows[s._id]);
+        const summary = commissionSummary(own, 'agency', 5, data.sales, data.review);
+        assert.equal(summary.rows.get(String(legacy._id)).group, group);
+        assert.equal(summary.rows.size, 2);
+        assert.equal(summary.afterAdvances.ARS, 555000);
+        assert.deepEqual(await snapshot(), snapshotBefore);
+    };
+    await chain('review', 'Permuta en revisión');
+    const resaleReceipt = await Transaction.collection.insertOne({ accountId: account._id, saleId: other._id,
+        amount: other.salePrice, currency: 'ARS', status: 'activo', type: 'Ingreso' });
+    await chain('collected', 'Permuta cobrada');
+    await Transaction.collection.updateOne({ _id: resaleReceipt.insertedId }, { $set: { status: 'anulado' } });
+    await chain('review', 'Permuta en revisión');
+    await Transaction.collection.deleteOne({ _id: resaleReceipt.insertedId });
+    await Sale.collection.replaceOne({ _id: legacy._id }, rawLegacy);
+    assert.deepEqual(await snapshot(), before);
+
     const { importOwnerCommissions } = await import('../../scripts/import-owner-commissions.js');
     const config = Sale.db.db.collection('ownerCommissionReviews');
     const input = {
