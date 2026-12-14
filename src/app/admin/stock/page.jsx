@@ -43,6 +43,7 @@ export default function AdminStockPage() {
 
 function RestrictedStockPage({ user }) {
     const [intakeOpen, setIntakeOpen] = useState(false);
+    const [galleryId, setGalleryId] = useState(null);
     const [sellerTab, setSellerTab] = useState(() => {
         if (typeof window !== 'undefined') {
             const params = new URLSearchParams(window.location.search);
@@ -101,10 +102,13 @@ function RestrictedStockPage({ user }) {
                     Negociación de Contado
                 </button>
             )}
-            {(canManageStockMedia(user) || canPublishStock(user)) && <button type="button" onClick={() => setSellerTab('publication')} className={`text-xs font-black uppercase tracking-wider pb-2 border-b-2 transition-all ${sellerTab === 'publication' ? 'border-purple-500 text-purple-300' : 'border-transparent text-crm-fg-muted hover:text-white'}`}>Fotos y catálogo</button>}
+            {(canManageStockMedia(user) || canPublishStock(user)) && <button type="button" onClick={() => { setGalleryId(null); setSellerTab('publication'); }} className={`text-xs font-black uppercase tracking-wider pb-2 border-b-2 transition-all ${sellerTab === 'publication' ? 'border-purple-500 text-purple-300' : 'border-transparent text-crm-fg-muted hover:text-white'}`}>Fotos y catálogo</button>}
         </div>
-        {sellerTab === 'publication' ? <StockPublicationPanel/> : sellerTab === 'checklist' ? (
-            <StockChecklistPanel />
+        {sellerTab === 'publication' ? <StockPublicationPanel initialVehicleId={galleryId}/> : sellerTab === 'checklist' ? (
+            <StockChecklistPanel onOpenGallery={canManageStockMedia(user) ? id => {
+                setGalleryId(id);
+                setSellerTab('publication');
+            } : undefined} />
         ) : sellerTab === 'prioridades' ? (
             <StrategicRotationPanel />
         ) : canReadStockNegotiation(user) ? (

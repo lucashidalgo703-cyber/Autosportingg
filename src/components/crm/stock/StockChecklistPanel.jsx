@@ -21,7 +21,7 @@ const CHECKLIST_ITEMS = [
 
 const isItemChecked = (val) => val === 'Sí' || val === 'Si' || val === true;
 
-export default function StockChecklistPanel() {
+export default function StockChecklistPanel({ onOpenGallery }) {
     const [cars, setCars] = useState([]);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
@@ -519,7 +519,7 @@ export default function StockChecklistPanel() {
                                     </div>
 
                                     {/* Progreso y botón de abrir modal */}
-                                    <div className="flex items-center justify-between lg:justify-end gap-3 flex-shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-zinc-800">
+                                    <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2 lg:max-w-56 pt-2 lg:pt-0 border-t lg:border-t-0 border-zinc-800">
                                         <span className={`text-xs font-bold px-3 py-1 rounded-full border ${
                                             isAllComplete
                                                 ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
@@ -531,8 +531,20 @@ export default function StockChecklistPanel() {
                                         </span>
                                         <span className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-300 group-hover:text-white bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 px-3 py-1.5 rounded-xl transition-colors">
                                             <Camera size={13} className="text-red-500" />
-                                            Cargar Fotos »
+                                            Fotos de equipamiento
                                         </span>
+                                        {onOpenGallery && (
+                                            <button
+                                                type="button"
+                                                onClick={event => {
+                                                    event.stopPropagation();
+                                                    onOpenGallery(car._id);
+                                                }}
+                                                className="inline-flex items-center gap-2 rounded-xl bg-crm-red px-3 py-2 text-xs font-bold text-white hover:bg-red-600"
+                                            >
+                                                <Camera size={15} /> Fotos para la web
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
                             </div>

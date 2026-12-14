@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Camera, Globe, Search, ListOrdered } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { canManageStockMedia, canPublishStock } from '../../../utils/adminPermissions';
@@ -20,10 +20,11 @@ async function readPublication(url, token, signal) {
 }
 const isPublished = car => car.visibleEnWeb !== false && !car.sold && !['vendido', 'reservado', 'pausado', 'cancelado', 'anulado', 'eliminado'].includes(String(car.status || '').toLowerCase());
 
-export default function StockPublicationPanel() {
+export default function StockPublicationPanel({ initialVehicleId = null }) {
     const { user, token } = useAuth();
+    const detailRef = useRef(null);
     const [search, setSearch] = useState(''), [query, setQuery] = useState(''), [page, setPage] = useState(1);
-    const [selectedId, setSelectedId] = useState(null), [revision, setRevision] = useState(0);
+    const [selectedId, setSelectedId] = useState(initialVehicleId), [revision, setRevision] = useState(0);
     const [ordering, setOrdering] = useState(false);
     const [snapshot, setSnapshot] = useState(null), [detail, setDetail] = useState(null);
     const [error, setError] = useState(''), [detailError, setDetailError] = useState('');
@@ -43,6 +44,7 @@ export default function StockPublicationPanel() {
     }, [token, canImages, canPublish, query, page, revision, listKey]);
     useEffect(() => {
         if (!token || !selectedId || (!canImages && !canPublish)) return;
+        detailRef.current?.scrollIntoView({ block: 'start' });
         const controller = new AbortController();
         setDetailError('');
         readPublication(endpoint() + '/' + encodeURIComponent(selectedId), token, controller.signal)
@@ -56,7 +58,7 @@ export default function StockPublicationPanel() {
     };
     if (!canImages && !canPublish) return null;
     if (ordering && canPublish) return <CatalogOrderPanel key={token} onClose={() => setOrdering(false)} onSaved={refresh}/>;
-    if (selectedId) return <section className="flex min-w-0 flex-col gap-5" aria-label="Fotos y catálogo del vehículo" data-stock-publication-detail>
+    if (selectedId) return <section ref={detailRef} className="flex min-w-0 scroll-mt-24 flex-col gap-5" aria-label="Fotos y catálogo del vehículo" data-stock-publication-detail>
         <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-semibold text-white">{vehicle ? vehicleTitle(vehicle) : 'Fotos y catálogo'}</h2>
             <CrmButton type="button" variant="secondary" onClick={() => setSelectedId(null)}>Volver al listado</CrmButton>

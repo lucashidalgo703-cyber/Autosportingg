@@ -272,6 +272,18 @@ export default function VehicleImagesPanel({ vehicle, onSaveComplete }) {
                     </label>
                 ) : (
                     <div className="flex gap-3 overflow-x-auto w-full items-center justify-start custom-scrollbar py-1">
+                        {files.length < 20 && (
+                            <label className="flex-shrink-0 w-28 h-20 rounded-lg border-2 border-dashed border-crm-border hover:border-crm-red flex flex-col items-center justify-center cursor-pointer transition-colors bg-crm-surface-raised/30 hover:bg-crm-surface-raised/60 group">
+                                <input
+                                    type="file" multiple accept="image/png, image/jpeg, image/jpg, image/webp"
+                                    disabled={imageActionsDisabled}
+                                    className="hidden"
+                                    onChange={(e) => { if (e.target.files) addFiles(e.target.files); }}
+                                />
+                                <Upload size={16} className="text-crm-fg-muted group-hover:text-crm-red transition-colors mb-1" />
+                                <span className="text-[10px] text-crm-fg-muted group-hover:text-white font-medium">Agregar foto</span>
+                            </label>
+                        )}
                         {files.map((file, i) => (
                             <div
                                 key={i} draggable={!imageActionsDisabled}
@@ -316,19 +328,6 @@ export default function VehicleImagesPanel({ vehicle, onSaveComplete }) {
                                 </button>
                             </div>
                         ))}
-
-                        {files.length < 20 && (
-                            <label className="flex-shrink-0 w-28 h-20 rounded-lg border-2 border-dashed border-crm-border hover:border-crm-red flex flex-col items-center justify-center cursor-pointer transition-colors bg-crm-surface-raised/30 hover:bg-crm-surface-raised/60 group">
-                                <input
-                                    type="file" multiple accept="image/png, image/jpeg, image/jpg, image/webp"
-                                    disabled={imageActionsDisabled}
-                                    className="hidden"
-                                    onChange={(e) => { if (e.target.files) addFiles(e.target.files); }}
-                                />
-                                <Upload size={16} className="text-crm-fg-muted group-hover:text-crm-red transition-colors mb-1" />
-                                <span className="text-[10px] text-crm-fg-muted group-hover:text-white font-medium">Agregar foto</span>
-                            </label>
-                        )}
                     </div>
                 )}
             </div>
