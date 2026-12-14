@@ -7,7 +7,7 @@ import CrmTable from '../ui/CrmTable';
 import { useAuth } from '../../../context/AuthContext';
 import { hasPermission, PERMISSIONS } from '../../../utils/adminPermissions';
 
-export default function SalesTable({ sales, onViewDetail, onDeleteSale }) {
+export default function SalesTable({ sales, onViewDetail, onDeleteSale, renderCommission }) {
     const { user } = useAuth();
     const canCancelSales = hasPermission(user, PERMISSIONS.VENTAS_CANCEL);
     const canViewStock = hasPermission(user, PERMISSIONS.STOCK_READ);
@@ -74,6 +74,7 @@ export default function SalesTable({ sales, onViewDetail, onDeleteSale }) {
                                 {vehicleVin}
                             </span>
                         )}
+                        {renderCommission?.(sale)}
                     </div>
                 );
             }
@@ -98,6 +99,8 @@ export default function SalesTable({ sales, onViewDetail, onDeleteSale }) {
                             {sale.finance.collectionStatus === 'parcial' && <span className="text-[10px] font-bold uppercase text-amber-300">Saldo: {sale.finance.pendingBalance == null ? 'Falta dólar de toma' : `${sale.saleCurrency} ${sale.finance.pendingBalance.toLocaleString('es-AR')}`}</span>}
                             {sale.finance.collectionStatus === 'cotizacion_pendiente' && <span className="text-[10px] font-bold uppercase text-amber-300">Falta dólar de toma</span>}
                             {sale.finance.collectionStatus === 'cobrada' && <span className="text-[10px] font-bold uppercase text-emerald-300">Cobrada</span>}
+                            {sale.finance.collectionStatus === 'con_toma' && <span className="text-[10px] font-bold uppercase text-amber-300">Con permuta</span>}
+                            {sale.finance.collectionStatus === 'revisar' && <span className="text-[10px] font-bold uppercase text-amber-300">Revisar cobro</span>}
                             {sale.finance.collectionStatus === 'sobrecobrada' && <span className="text-[10px] font-bold uppercase text-purple-300">Sobrecobrada</span>}
                         </div>
                     )}

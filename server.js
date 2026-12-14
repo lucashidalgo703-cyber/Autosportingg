@@ -8,6 +8,7 @@ import { recordCrmCollection, payInstallmentAtomic, updateInstallmentWithCashSyn
 import CollectionRecordingOperation from './src/models/CollectionRecordingOperation.js';
 import BuyerPaymentProof from './src/models/BuyerPaymentProof.js';
 import { isGestoriaCollection, saleDepositSummary } from './src/utils/collectionDestination.js';
+import { loadMySaleReview } from './src/services/mySaleReviewService.js';
 import { computeCommissionAmount, computeSaleProfit, validateCommissionPercent, parseDecimal, roundMoney } from './src/utils/saleCommercial.js';
 import { resolveCarImageUpdate } from './src/utils/carImageOrder.js';
 import { getStockPublication, getStockPublicationCar, stockPublicationDto, updateStockImages, updateStockPublication, getCatalogOrder, updateCatalogOrder } from './src/services/stockPublicationService.js';
@@ -5170,6 +5171,13 @@ async function buildPopulatedSaleResponse(saleId, reqUser) {
 // GET all sales
 app.get('/api/admin/sales', authenticateToken, requirePermission(PERMISSIONS.VENTAS_READ), async (req, res) => {
     try {
+        const reviewRequested = req.query.scope === 'commission-review';
+        if (reviewRequested && (req.user.role !== 'owner' || !hasPermission(req.user, PERMISSIONS.FINANZAS_READ) || !canViewSaleCostAndProfit(req.user))) {
+            return res.status(403).json({ message: 'Solo el titular puede revisar sus comisiones.' });
+        }
+        if (reviewRequested && Object.keys(req.query).some(key => key !== 'scope')) {
+            return res.status(400).json({ message: 'La conciliación requiere el historial completo.' });
+        }
         await connectDB();
         const { vehicleId, clientId, leadId, status } = req.query;
         let query = {};
@@ -5192,6 +5200,7 @@ app.get('/api/admin/sales', authenticateToken, requirePermission(PERMISSIONS.VEN
             .populate({
                 path: 'vehicleId',
                 select: 'brand name model year plateOrVin price currency status purchasePrice purchaseCurrency expenses tradeInOrigin investor jointOwnership agencyOwned consignedBy ownerName'
+                    + (reviewRequested ? ' purchasePaymentState.isSharedInvestment purchasePaymentState.partnerPercentage' : '')
             })
             .populate({
                 path: 'reservationId',
@@ -5324,6 +5333,17 @@ app.get('/api/admin/sales', authenticateToken, requirePermission(PERMISSIONS.VEN
             return sale;
         });
 
+        if (reviewRequested) {
+            res.set('Cache-Control', 'private, no-store');
+            let review = null;
+            try {
+                review = await loadMySaleReview(req.user, salesWithFinance);
+            } catch (error) {
+                console.error('No se pudo leer la conciliación de Mis Ventas', error.name);
+                return res.status(503).json({ message: 'No se pudo verificar el historial de comisiones.' });
+            }
+            return res.json({ sales: salesWithFinance, review });
+        }
         res.json(salesWithFinance);
     } catch (error) {
         console.error('Error fetching sales:', error);

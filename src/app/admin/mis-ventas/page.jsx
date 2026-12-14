@@ -18,6 +18,8 @@ import CrmButton from '../../../components/crm/ui/CrmButton';
 import ConfirmModal from '../../../components/crm/ui/ConfirmModal';
 import SalesPerformanceDashboard from '../../../components/crm/sales/SalesPerformanceDashboard';
 import { isMySaleOrReservation } from '../../../utils/saleOwnership';
+import { commissionHistory, commissionSummary } from '../../../utils/mySaleCommission';
+import CommissionReview, { SaleCommission } from '../../../components/crm/sales/CommissionReview';
 import { hasPermission, PERMISSIONS } from '../../../utils/adminPermissions';
 
 export default function MisVentasPage() {
@@ -65,12 +67,15 @@ export default function MisVentasPage() {
     const pageLoading = isReservationsTab ? reservationsLoading : loading;
     const pageError = isReservationsTab ? reservationsError : error;
 
+    const [review, setReview] = useState(null);
     const loadData = async () => {
+        setReview(null);
         const [salesData, reservationsData] = await Promise.all([
-            fetchSales(),
+            fetchSales(user?.role === 'owner' ? { scope: 'commission-review' } : {}),
             fetchReservations()
         ]);
-        setAllSales(salesData || []);
+        setReview(salesData?.review ?? null);
+        setAllSales(Array.isArray(salesData) ? salesData : salesData?.sales || []);
         setAllReservations(reservationsData || []);
         if (!hasPermission(user, PERMISSIONS.METAS_READ)) {
             setGoalData(null);
@@ -100,9 +105,8 @@ export default function MisVentasPage() {
     };
 
     useEffect(() => {
-        loadData();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+        if (user?.role) loadData();
+    }, [user?.id, user?.role]);
 
     const getIsOverdue = (reservation) => {
         if (!reservation.expiresAt) return false;
@@ -114,7 +118,19 @@ export default function MisVentasPage() {
 
     const isMyRecord = (record) => isMySaleOrReservation(record, user);
 
-    const mySales = useMemo(() => allSales.filter(isMyRecord), [allSales, user]);
+    const history = useMemo(() => user?.role === 'owner' ? commissionHistory(allSales, review?.projection) : allSales,
+        [allSales, user?.role, review]);
+    const mySales = useMemo(() => history.filter(isMyRecord).map(sale => {
+        const evidence = review?.rows?.[sale._id];
+        if (!evidence || !sale.finance || user?.role !== 'owner') return sale;
+        // Only adapt this view. The general ledger also counts sale-related
+        // expenses, which are not unpaid amounts owed by the customer.
+        const collectionStatus = evidence.confirmed ? (evidence.trade > 0 ? 'con_toma' : 'cobrada')
+            : evidence.expected == null || evidence.expected < 0 || evidence.gap !== 0
+            || evidence.pending || evidence.manual || evidence.unlinkedDeposit !== 0
+            ? 'revisar' : evidence.trade > 0 ? 'con_toma' : 'cobrada';
+        return { ...sale, finance: { ...sale.finance, collectionStatus } };
+    }), [history, user, review]);
     const myReservations = useMemo(() => allReservations.filter(isMyRecord), [allReservations, user]);
 
     const filteredSales = useMemo(() => {
@@ -155,6 +171,8 @@ export default function MisVentasPage() {
             if (filters.collectionStatus && filters.collectionStatus !== 'todas' && (sale.finance?.collectionStatus || 'sin_cobro') !== filters.collectionStatus) return false;
             if (filters.tradeInOnly && (!sale.tradeIns || sale.tradeIns.length === 0)) return false;
 
+            if (sale.commissionOnly && (filters.dateFrom || filters.dateTo || filters.month ||
+                filters.documentationStatus !== 'todas' || filters.deliveryStatus !== 'todas')) return false;
             const saleDate = new Date(sale.saleDate || sale.createdAt);
             if (filters.dateFrom) {
                 const from = new Date(`${filters.dateFrom}T00:00:00`);
@@ -172,6 +190,12 @@ export default function MisVentasPage() {
             return true;
         });
     }, [mySales, filters]);
+
+    const [rate, setRate] = useState('5');
+    const commissions = useMemo(() => user?.role === 'owner' && review && !isReservationsTab
+        ? commissionSummary(filteredSales, 'agency', rate, history, review) : null, [user, filteredSales, rate, isReservationsTab, history, review]);
+    const tableSales = filteredSales.filter(s => !s.commissionOnly);
+    const renderCommission = commissions ? sale => <SaleCommission row={commissions.rows.get(sale._id)}/> : undefined;
 
     const filteredReservations = useMemo(() => {
         return myReservations.filter((reservation) => {
@@ -216,7 +240,8 @@ export default function MisVentasPage() {
     }, [myReservations, filters]);
 
     const handleViewDetail = (sale) => {
-        setSelectedSale(sale);
+        if (sale.commissionOnly) return;
+        setSelectedSale(allSales.find(s => s._id === sale._id) || sale);
         setIsDrawerOpen(true);
     };
 
@@ -265,9 +290,10 @@ export default function MisVentasPage() {
     const totals = useMemo(() => {
         const activeSales = mySales.filter((sale) => ['borrador', 'confirmada', 'pendiente_entrega'].includes(sale.status));
         return {
-            total: mySales.length,
+            total: mySales.filter(sale => sale.status !== 'cancelada').length,
             active: activeSales.length,
-            closed: mySales.filter((sale) => ['entregada', 'cancelada'].includes(sale.status)).length
+            closed: mySales.filter(sale => sale.status === 'entregada').length,
+            cancelled: mySales.filter(sale => sale.status === 'cancelada').length
         };
     }, [mySales]);
 
@@ -287,7 +313,7 @@ export default function MisVentasPage() {
                 reservation.expiresAt ? new Date(reservation.expiresAt).toLocaleDateString('es-AR') : ''
             ]))
             : filteredSales.map((sale) => ([
-                new Date(sale.saleDate || sale.createdAt).toLocaleDateString('es-AR'),
+                sale.commissionOnly ? 'Histórica · fecha sin confirmar' : new Date(sale.saleDate || sale.createdAt).toLocaleDateString('es-AR'),
                 sale.clientId?.fullName || sale.clientId?.firstName || sale.leadId?.name || '',
                 sale.vehicleId ? `${sale.vehicleId.brand || ''} ${sale.vehicleId.name || ''}`.trim() : '',
                 sale.status || '',
@@ -317,6 +343,7 @@ export default function MisVentasPage() {
                     <h1 className="m-0 text-[26px] font-bold leading-tight text-crm-fg">Mis Ventas <span className="text-xl">🏆</span></h1>
                     <p className="m-0 mt-1 text-sm font-medium text-crm-fg-muted">
                         {totals.total} ventas · {totals.active} en curso · {totals.closed} cerradas
+                        {totals.cancelled > 0 && ' · ' + totals.cancelled + ' cancelada' + (totals.cancelled === 1 ? '' : 's') + ' aparte'}
                     </p>
                 </div>
 
@@ -381,7 +408,7 @@ export default function MisVentasPage() {
                         goalLoading={goalLoading}
                         currentUser={user}
                         totals={totals}
-                        mySales={mySales}
+                        mySales={mySales.filter(sale => !sale.commissionOnly)}
                         myReservations={myReservations}
                     />
 
@@ -406,8 +433,22 @@ export default function MisVentasPage() {
                         </>
                     ) : (
                         <>
-                            <SalesTable sales={filteredSales} onViewDetail={handleViewDetail} onDeleteSale={handleDeleteSale} />
-                            <SaleMobileCards sales={filteredSales} onViewDetail={handleViewDetail} onDeleteSale={handleDeleteSale} />
+                            {commissions && commissions.rows.size > 0 && (
+                                <CommissionReview commissions={commissions} review={review} user={user}
+                                    rate={rate} setRate={setRate}/>
+                            )}
+                            {commissions && filteredSales.filter(s => s.commissionOnly).map(sale => (
+                                <article key={sale._id} className="rounded-xl border border-crm-border bg-crm-surface p-4 text-sm text-crm-fg">
+                                    <strong>{sale.vehicleId.brand} {sale.vehicleId.name} · {sale.vehicleId.year}</strong>
+                                    <p className="mt-1 text-xs text-crm-fg-muted">Venta histórica confirmada · Fecha pendiente · Solo para la estimación</p>
+                                    <p className="mt-2">Venta {sale.saleCurrency} {sale.salePrice.toLocaleString('es-AR')} · Costo {sale.saleCurrency} {sale.profitability.acquisitionCost.toLocaleString('es-AR')}</p>
+                                    {renderCommission(sale)}
+                                </article>
+                            ))}
+                            {tableSales.length === 0 && filteredSales.length > 0 ? null : <>
+                            <SalesTable sales={tableSales} renderCommission={renderCommission} onViewDetail={handleViewDetail} onDeleteSale={handleDeleteSale} />
+                            <SaleMobileCards sales={tableSales} renderCommission={renderCommission} onViewDetail={handleViewDetail} onDeleteSale={handleDeleteSale} />
+                            </>}
                         </>
                     )}
                 </>

@@ -30,6 +30,8 @@ export function useAdminSales() {
             if (filters?.clientId) queryParams.append('clientId', filters.clientId);
             if (filters?.leadId) queryParams.append('leadId', filters.leadId);
             if (filters?.status) queryParams.append('status', filters.status);
+            const review = filters.scope === 'commission-review';
+            if (review) queryParams.set('scope', filters.scope);
 
             const endpoint = filters?.scope === 'gestoria' ? '/api/admin/gestoria/sales' : '/api/admin/sales';
             const res = await fetch(`${getBaseUrl()}${endpoint}?${queryParams.toString()}`, {
@@ -43,6 +45,10 @@ export function useAdminSales() {
             }
 
             const data = await parseResponseSafe(res);
+            if (review && !Array.isArray(data)) {
+                setSales(data.sales);
+                return data;
+            }
             setSales(data);
             return data;
         } catch (err) {
