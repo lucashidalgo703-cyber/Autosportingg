@@ -131,6 +131,17 @@ export function cycleCollected(sale, history, review, visited = new Set()) {
     });
 }
 
+export function commissionPayments(review) {
+    const seen = new Set();
+    return [...(review?.advances || []), ...(review?.payouts || [])].filter(payment => {
+        const key = idOf(payment.transactionId);
+        if (!key || seen.has(key) || !(Number.isFinite(payment.amount) && payment.amount > 0)
+            || !['ARS', 'USD'].includes(payment.currency)) return false;
+        seen.add(key);
+        return true;
+    });
+}
+
 export function commissionSummary(sales, basis, rate, history = sales, review = null) {
     const rows = new Map();
     const totals = {};
@@ -162,22 +173,36 @@ export function commissionSummary(sales, basis, rate, history = sales, review = 
     const afterAdvances = {};
     const fullHistory = review?.rows && Object.keys(review.rows).length === rows.size &&
         [...rows.keys()].every(key => Object.hasOwn(review.rows, key));
-    if (fullHistory && !missing && !review.incomplete) {
-        const seenPayments = new Set();
-        for (const payment of review.advances || []) {
-            const { transactionId, currency, amount } = payment;
-            if (!transactionId || seenPayments.has(String(transactionId)) ||
-                !Number.isFinite(totals[currency]) || !(Number.isFinite(amount) && amount > 0)) continue;
-            seenPayments.add(String(transactionId));
+    const payments = commissionPayments(review);
+    const complete = !!fullHistory && !missing && !review.incomplete;
+    if (complete) {
+        for (const { currency, amount } of payments) {
+            if (!Number.isFinite(totals[currency])) continue;
             afterAdvances[currency] = roundMoney((afterAdvances[currency] ?? totals[currency]) - amount);
         }
     }
     const allocation = {};
-    for (const [currency, net] of Object.entries(afterAdvances)) {
+    if (complete) for (const [currency, gross] of Object.entries(totals)) {
+        const net = afterAdvances[currency] ?? gross;
         const collected = roundMoney((groups['Cobro respaldado']?.[currency] ?? 0) + (groups['Permuta cobrada']?.[currency] ?? 0));
-        const advance = roundMoney(totals[currency] - net);
-        const backed = Math.max(0, roundMoney(collected - advance));
+        // A payment assigned to a sale under review reduces that sale first.
+        // Only the unassigned part is applied against the backed balance.
+        const paidBySale = new Map();
+        for (const p of payments) {
+            if (p.currency !== currency) continue;
+            for (const line of p.lines || []) {
+                paidBySale.set(line.saleId, roundMoney((paidBySale.get(line.saleId) || 0) + line.amount));
+            }
+        }
+        let paidWaiting = 0;
+        for (const [key, paid] of paidBySale) {
+            const row = rows.get(key);
+            if (row?.currency === currency && !['Cobro respaldado', 'Permuta cobrada'].includes(row.group)) {
+                paidWaiting += Math.min(paid, row.amount);
+            }
+        }
+        const backed = Math.max(0, Math.min(net, roundMoney(collected - (gross - net) + paidWaiting)));
         allocation[currency] = { backed, waiting: Math.max(0, roundMoney(net - backed)) };
     }
-    return { rows, totals, groups, missing, afterAdvances, allocation };
+    return { rows, totals, groups, missing, afterAdvances, allocation, complete, payments };
 }

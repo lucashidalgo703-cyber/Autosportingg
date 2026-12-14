@@ -197,6 +197,12 @@ export function reviewCommissions({ user, sales, transactions, installments, acc
         byInstallment.set(id(i), id(i.saleId));
     }
     const advances = [];
+    const payouts = [];
+    const settlementByPayment = new Map();
+    for (const settlement of settlements) {
+        const key = id(settlement.paymentInfo?.transactionId);
+        if (key) settlementByPayment.set(key, settlementByPayment.has(key) ? null : settlement);
+    }
     const seen = new Set();
     for (const t of transactions) {
         if (!id(t) || seen.has(id(t))) continue;
@@ -208,10 +214,24 @@ export function reviewCommissions({ user, sales, transactions, installments, acc
         const ignored = entry && commission(t) && ignoredPayments.some(p => p.transactionId === id(t)
             && p.saleId === id(t.saleId) && p.currency === t.currency && p.amount === t.amount && p.accountId === id(t.accountId));
         if (entry && !ignored && (t.saleId || t.installmentId || isDepositCollection(t, entry.sale))) entry.txs.push(t);
-        if (!saleId && active(t) && commission(t) && t.accountId && t.accountDebitApplied !== false && t.accountAssignmentStatus !== 'pending'
-            && normalize(t.beneficiary) === normalize(user.username)
-            && !settlements.some(s => s.status !== 'anulada' && id(s.paymentInfo?.transactionId) === id(t))) {
-            advances.push({ transactionId: id(t), date: t.date, currency: t.currency, amount: t.amount });
+        // A booked commission or a settlement alone is not proof of payment.
+        if (ignored || !active(t) || !commission(t) || !t.accountId || t.accountDebitApplied === false ||
+            t.accountAssignmentStatus === 'pending' || !(t.amount > 0) || !currencies.includes(t.currency)) continue;
+        const payment = { transactionId: id(t), date: t.date, currency: t.currency, amount: t.amount };
+        const beneficiary = normalize(t.beneficiary);
+        const owner = normalize(user.username);
+        if (settlementByPayment.has(id(t))) {
+            const settlement = settlementByPayment.get(id(t));
+            if (settlement?.status !== 'pagada' || settlement.type !== 'ventas' || normalize(settlement.username) !== owner ||
+                (beneficiary && beneficiary !== owner) || settlement.totalAmount !== t.amount || settlement.currency !== t.currency ||
+                id(settlement.paymentInfo.accountId) !== id(t.accountId) || !settlement.includedSales?.length ||
+                !settlement.includedSales.every(line => owned.has(id(line.saleId)) && line.amount > 0) ||
+                sum(settlement.includedSales.map(line => line.amount)) !== t.amount) continue;
+            payouts.push({ ...payment, kind: 'settlement',
+                lines: settlement.includedSales.map(line => ({ saleId: id(line.saleId), amount: line.amount })) });
+        } else if (beneficiary === owner && !t.installmentId && !t.reservationId) {
+            if (!saleId) advances.push(payment);
+            else if (owned.has(saleId)) payouts.push({ ...payment, kind: 'sale', lines: [{ saleId, amount: t.amount }] });
         }
     }
     const rows = {};
@@ -222,5 +242,5 @@ export function reviewCommissions({ user, sales, transactions, installments, acc
         if (owned.has(key)) rows[key] = evidence;
         else linkedCollections[key] = evidence.collectionCovered ? 'collected' : evidence.pending ? 'pending' : 'review';
     }
-    return { period, rows, linkedCollections, advances, liquidity: liquidityReview(accounts, rules, transactions, period) };
+    return { period, rows, linkedCollections, advances, payouts, liquidity: liquidityReview(accounts, rules, transactions, period) };
 }

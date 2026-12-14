@@ -60,6 +60,23 @@ try {
                 });
                 page.setDefaultTimeout(12000);
                 await page.goto(base + '/admin/mis-ventas', { waitUntil: 'domcontentloaded' });
+                const dashboard = page.getByRole('region', { name: 'Histórico de ventas' });
+                await dashboard.getByText('ARS 600.000', { exact: true }).first().waitFor();
+                const visible = await dashboard.innerText();
+                // The second sale is confirmed but still in progress.
+                assert.match(visible, /1 venta cerrada/);
+                assert.match(visible, /1 en curso/);
+                assert.match(visible, /ARS 20\.000\.000/);
+                assert.doesNotMatch(visible, /ARS 42\.000\.000/);
+                const hasVisibleBar = await dashboard.getByRole('group', { name: 'Ventas por mes' })
+                    .locator('button span[style]').evaluateAll(bars => bars.some(bar =>
+                        bar.getBoundingClientRect().height > 2 && getComputedStyle(bar).backgroundColor !== 'rgba(0, 0, 0, 0)'));
+                assert(hasVisibleBar);
+                assert.match(visible, /ARS 45\.000/);
+                assert.match(visible, /ARS 555\.000/);
+                assert.doesNotMatch(visible, /Equipo A|Consignador Estrella|Meta fija/);
+                assert(await dashboard.evaluate(el => el.scrollWidth <= el.clientWidth));
+                await page.getByText(/Ver cálculo y simular comisión/).click();
                 const section = page.locator('section[aria-label="Simulación de comisiones"]');
                 await section.getByText('ARS 600.000', { exact: true }).first().waitFor();
                 assert.match(await section.innerText(), /45.000/);
@@ -68,11 +85,13 @@ try {
                 assert(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth));
                 await section.locator('input').fill('2,5');
                 await section.getByText('ARS 300.000', { exact: true }).first().waitFor();
+                assert.equal(await dashboard.innerText(), visible);
                 await page.locator('input[placeholder*="Comprador"]:visible').first().fill('histórica');
                 await section.getByText('ARS 175.000', { exact: true }).first().waitFor();
                 assert.doesNotMatch(await section.innerText(), /después de anticipos/);
                 await page.locator('summary:visible').filter({ hasText: 'Otras revisiones' }).first().click();
                 await page.locator('details[open]:visible').getByText('Falta respaldo del cobro', { exact: true }).first().waitFor();
+                assert.equal(await dashboard.innerText(), visible);
                 assert.deepEqual(errors, []);
                 console.log('Mis Ventas OK', width);
                 await page.unrouteAll({ behavior: 'wait' });

@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { displayDay, saleDay } from '../../../utils/mySalesPerformance';
 import { ArrowRight, CarFront, Search, ShoppingCart, User, Trash2 } from 'lucide-react';
 import SaleStatusBadge from './SaleStatusBadge';
 import CrmButton from '../ui/CrmButton';
@@ -18,7 +19,7 @@ export default function SalesTable({ sales, onViewDetail, onDeleteSale, renderCo
             key: 'date',
             render: (sale) => (
                 <>
-                    <span className="block text-sm text-crm-fg">{new Date(sale.saleDate || sale.createdAt).toLocaleDateString()}</span>
+                    <span className="block text-sm text-crm-fg">{renderCommission ? displayDay(saleDay(sale)) : new Date(sale.saleDate || sale.createdAt).toLocaleDateString()}</span>
                     <span className="text-[10px] uppercase text-crm-fg-muted">{sale.paymentMethod || 'contado'}</span>
                 </>
             )

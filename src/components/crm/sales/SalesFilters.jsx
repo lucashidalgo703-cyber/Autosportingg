@@ -4,7 +4,7 @@ import CrmInput from '../ui/CrmInput';
 import CrmSelect from '../ui/CrmSelect';
 import { CrmIconButton } from '../ui/CrmButton';
 
-export default function SalesFilters({ filters, setFilters, onRefresh, loading }) {
+export default function SalesFilters({ filters, setFilters, onRefresh, loading, monthInSummary = false }) {
     const statusTabs = [
         { label: 'Todas', value: 'todas' },
         { label: 'Borradores', value: 'borrador' },
@@ -54,7 +54,7 @@ export default function SalesFilters({ filters, setFilters, onRefresh, loading }
                 })}
             </div>
 
-            <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(260px,1.35fr)_minmax(190px,0.7fr)_200px_146px_146px_200px]">
+            <div className={monthInSummary ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[minmax(210px,1.35fr)_minmax(155px,0.7fr)_172px_142px_142px_178px]' : 'grid grid-cols-1 gap-3 xl:grid-cols-[minmax(260px,1.35fr)_minmax(190px,0.7fr)_200px_146px_146px_200px]'}>
                 <div className="relative self-end">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-crm-fg-muted" size={17} />
                     <CrmInput
@@ -121,7 +121,7 @@ export default function SalesFilters({ filters, setFilters, onRefresh, loading }
             </div>
 
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <label className="flex items-center gap-3 text-sm font-semibold text-crm-fg-muted">
+                {!monthInSummary && <label className="flex items-center gap-3 text-sm font-semibold text-crm-fg-muted">
                     Mes:
                     <span className="relative block">
                         <CalendarDays className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-crm-fg-muted" size={15} />
@@ -132,8 +132,8 @@ export default function SalesFilters({ filters, setFilters, onRefresh, loading }
                             onChange={(e) => setFilters({ ...filters, month: e.target.value })}
                         />
                     </span>
-                </label>
-
+                </label>}
+                {monthInSummary && <span className="text-xs text-crm-fg-muted">Estos filtros ajustan el detalle, la exportación y el simulador.</span>}
                 <div className="flex gap-2 sm:ml-auto">
                     <CrmIconButton
                         onClick={handleClear}

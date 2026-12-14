@@ -1,10 +1,11 @@
 import React from 'react';
 import { validRate } from '../../../utils/mySaleCommission';
+import { businessDay, displayDay } from '../../../utils/mySalesPerformance';
 import { roundMoney } from '../../../utils/saleCommercial';
 
 const money = (currency, amount) => currency + ' ' + amount.toLocaleString('es-AR', { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2 });
 const amounts = values => Object.entries(values).map(([cur, value]) => money(cur, value)).join(' · ');
-const paymentLabel = payment => new Date(payment.date).toLocaleDateString('es-AR', { timeZone: 'UTC' }) + ' · ' + money(payment.currency, payment.amount);
+const paymentLabel = payment => displayDay(businessDay(payment.date, true)) + ' · ' + money(payment.currency, payment.amount);
 
 export function SaleCommission({ row }) {
     if (!row) return null;
@@ -64,13 +65,14 @@ function CashReview({ review, afterAdvances, allocation }) {
                 <p>Se toma el mayor entre la reserva y los fijos del mes pendientes. Se descuentan los otros compromisos indicados una vez. Los dólares no se convierten.</p>
             </details>
             {review.advances.map(p => <div className="text-xs text-amber-300" key={p.transactionId}>Anticipo global · {paymentLabel(p)}</div>)}
+            {review.payouts?.map(p => <div className="text-xs text-sky-300" key={p.transactionId}>Comisión pagada · {paymentLabel(p)}</div>)}
             {Object.entries(afterAdvances).map(([currency, amount]) => <div key={currency} className="font-bold">
-                {amount < 0 ? 'Anticipo por encima de lo estimado' : 'Estimación después de anticipos'} · {money(currency, Math.abs(amount))}
+                {amount < 0 ? 'Anticipo por encima de lo estimado' : review.payouts?.length ? 'Estimación después de pagos' : 'Estimación después de anticipos'} · {money(currency, Math.abs(amount))}
             </div>)}
             {Object.entries(allocation).map(([currency, line]) => (
                 <div key={currency} className="grid gap-2 sm:grid-cols-2">
                     <div className="rounded-lg bg-crm-surface-raised p-3">
-                        <div className="text-xs text-crm-fg-muted">Ventas cobradas, después del anticipo</div>
+                        <div className="text-xs text-crm-fg-muted">Comisión respaldada neta</div>
                         <strong>{money(currency, line.backed)}</strong>
                     </div>
                     <div className="rounded-lg bg-crm-surface-raised p-3">
@@ -79,8 +81,8 @@ function CashReview({ review, afterAdvances, allocation }) {
                     </div>
                 </div>
             ))}
-            {Object.keys(allocation).length > 0 && <p className="text-xs text-crm-fg-muted">Para este desglose se aplica el anticipo primero a las ventas cobradas. Es una estimación, sin orden de retiro.</p>}
-            <div className="text-xs leading-5 text-crm-fg-muted">El anticipo se descuenta de la estimación del historial completo en su moneda. No se descuenta de nuevo de caja ni se asigna a ventas individuales.</div>
+            {Object.keys(allocation).length > 0 && <p className="text-xs text-crm-fg-muted">El anticipo se aplica primero a las ventas cobradas. Esta simulación no genera retiros.</p>}
+            <div className="text-xs leading-5 text-crm-fg-muted">Los pagos se descuentan solo en el historial completo, en su moneda. El porcentaje del simulador se aplica únicamente al detalle de las ventas.</div>
         </div>
     );
 }
@@ -89,7 +91,7 @@ export default function CommissionReview({ commissions, review, user, rate, setR
     return (
         <section aria-label="Simulación de comisiones" className="space-y-4 rounded-xl border border-crm-border bg-crm-surface p-4 tabular-nums">
             <h2 className="text-base font-bold text-crm-fg">Mi comisión estimada · {user.username || user.name}</h2>
-            {review?.projection?.pending && <p className="text-xs text-amber-300">{review.projection.pending}</p>}
+            <p className="text-xs text-crm-fg-muted">El resumen superior mantiene la regla acordada del 5%.</p>
             {review?.projection?.issues?.map(note => <p role="alert" className="text-sm text-amber-300" key={note}>{note}</p>)}
             <div className="flex flex-wrap items-end gap-3">
                 <label className="flex flex-col gap-1 text-xs text-crm-fg-muted">Simular (%)

@@ -18,6 +18,7 @@ import CrmButton from '../../../components/crm/ui/CrmButton';
 import ConfirmModal from '../../../components/crm/ui/ConfirmModal';
 import SalesPerformanceDashboard from '../../../components/crm/sales/SalesPerformanceDashboard';
 import { isMySaleOrReservation } from '../../../utils/saleOwnership';
+import { businessDay, displayDay, matchesPeriod, monthTitle, saleDay } from '../../../utils/mySalesPerformance';
 import { commissionHistory, commissionSummary } from '../../../utils/mySaleCommission';
 import CommissionReview, { SaleCommission } from '../../../components/crm/sales/CommissionReview';
 import { hasPermission, PERMISSIONS } from '../../../utils/adminPermissions';
@@ -45,9 +46,6 @@ export default function MisVentasPage() {
     const [confirmDeleteSaleModal, setConfirmDeleteSaleModal] = useState({ isOpen: false, sale: null });
     const [confirmDeleteReservationModal, setConfirmDeleteReservationModal] = useState({ isOpen: false, reservation: null });
 
-    const [goalData, setGoalData] = useState(null);
-    const [goalLoading, setGoalLoading] = useState(true);
-
     const [filters, setFilters] = useState({
         search: '',
         seller: '',
@@ -64,8 +62,7 @@ export default function MisVentasPage() {
     });
 
     const isReservationsTab = ['reservas', 'señado'].includes(filters.status);
-    const pageLoading = isReservationsTab ? reservationsLoading : loading;
-    const pageError = isReservationsTab ? reservationsError : error;
+    const pageError = error || (isReservationsTab && reservationsError);
 
     const [review, setReview] = useState(null);
     const [reviewStale, setReviewStale] = useState(false);
@@ -79,31 +76,6 @@ export default function MisVentasPage() {
         setReview(salesData?.review ?? null);
         setAllSales(Array.isArray(salesData) ? salesData : salesData?.sales || []);
         setAllReservations(reservationsData || []);
-        if (!hasPermission(user, PERMISSIONS.METAS_READ)) {
-            setGoalData(null);
-            setGoalLoading(false);
-            return;
-        }
-
-        try {
-            setGoalLoading(true);
-            const token = localStorage.getItem('token');
-            const API_URL = process.env.NEXT_PUBLIC_API_URL || '';
-            const baseUrl = process.env.NODE_ENV === 'production' ? '' : API_URL;
-            const res = await fetch(`${baseUrl}/api/admin/team-goals/progress`, {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
-            if (res.ok) {
-                const data = await res.json();
-                setGoalData(data);
-            } else {
-                setGoalData(null);
-            }
-        } catch (e) {
-            setGoalData(null);
-        } finally {
-            setGoalLoading(false);
-        }
     };
 
     useEffect(() => {
@@ -112,7 +84,7 @@ export default function MisVentasPage() {
 
     // Keep filters and the open detail intact. A foreground reload cancels
     // any outstanding background read before it can overwrite newer data.
-    const autoReview = user?.role === 'owner' && !!review && !loading && !isReservationsTab;
+    const autoReview = user?.role === 'owner' && !!review && !loading;
     useEffect(() => {
         if (!autoReview) return;
         let pending;
@@ -209,23 +181,8 @@ export default function MisVentasPage() {
             if (filters.collectionStatus && filters.collectionStatus !== 'todas' && (sale.finance?.collectionStatus || 'sin_cobro') !== filters.collectionStatus) return false;
             if (filters.tradeInOnly && (!sale.tradeIns || sale.tradeIns.length === 0)) return false;
 
-            if (sale.commissionOnly && (filters.dateFrom || filters.dateTo || filters.month ||
-                filters.documentationStatus !== 'todas' || filters.deliveryStatus !== 'todas')) return false;
-            const saleDate = new Date(sale.saleDate || sale.createdAt);
-            if (filters.dateFrom) {
-                const from = new Date(`${filters.dateFrom}T00:00:00`);
-                if (saleDate < from) return false;
-            }
-            if (filters.dateTo) {
-                const to = new Date(`${filters.dateTo}T23:59:59`);
-                if (saleDate > to) return false;
-            }
-            if (filters.month) {
-                const saleMonth = `${saleDate.getFullYear()}-${String(saleDate.getMonth() + 1).padStart(2, '0')}`;
-                if (saleMonth !== filters.month) return false;
-            }
-
-            return true;
+            if (sale.commissionOnly && (filters.documentationStatus !== 'todas' || filters.deliveryStatus !== 'todas')) return false;
+            return matchesPeriod(saleDay(sale), filters);
         });
     }, [mySales, filters]);
 
@@ -259,21 +216,7 @@ export default function MisVentasPage() {
 
             if (filters.currency !== 'todas' && reservation.depositCurrency !== filters.currency && reservation.agreedCurrency !== filters.currency) return false;
 
-            const reservationDate = new Date(reservation.createdAt);
-            if (filters.dateFrom) {
-                const from = new Date(`${filters.dateFrom}T00:00:00`);
-                if (reservationDate < from) return false;
-            }
-            if (filters.dateTo) {
-                const to = new Date(`${filters.dateTo}T23:59:59`);
-                if (reservationDate > to) return false;
-            }
-            if (filters.month) {
-                const reservationMonth = `${reservationDate.getFullYear()}-${String(reservationDate.getMonth() + 1).padStart(2, '0')}`;
-                if (reservationMonth !== filters.month) return false;
-            }
-
-            return true;
+            return matchesPeriod(businessDay(reservation.createdAt), filters);
         });
     }, [myReservations, filters]);
 
@@ -325,15 +268,15 @@ export default function MisVentasPage() {
         setIsConvertModalOpen(true);
     };
 
+    const selectMonth = month => setFilters(previous => ({
+        ...previous, month, dateFrom: '', dateTo: ''
+    }));
     const totals = useMemo(() => {
-        const activeSales = mySales.filter((sale) => ['borrador', 'confirmada', 'pendiente_entrega'].includes(sale.status));
-        return {
-            total: mySales.filter(sale => sale.status !== 'cancelada').length,
-            active: activeSales.length,
-            closed: mySales.filter(sale => sale.status === 'entregada').length,
-            cancelled: mySales.filter(sale => sale.status === 'cancelada').length
-        };
-    }, [mySales]);
+        const period = mySales.filter(sale => matchesPeriod(saleDay(sale), { month: filters.month }));
+        const active = period.filter(s => ['confirmada', 'pendiente_entrega'].includes(s.status)).length;
+        const closed = period.filter(s => s.status === 'entregada').length;
+        return { total: active + closed, active, closed, cancelled: period.filter(s => s.status === 'cancelada').length };
+    }, [mySales, filters.month]);
 
     const handleExport = () => {
         const headers = isReservationsTab
@@ -342,7 +285,7 @@ export default function MisVentasPage() {
 
         const rows = isReservationsTab
             ? filteredReservations.map((reservation) => ([
-                new Date(reservation.createdAt).toLocaleDateString('es-AR'),
+                displayDay(businessDay(reservation.createdAt)),
                 reservation.clientId?.fullName || reservation.clientId?.firstName || reservation.leadId?.name || '',
                 reservation.vehicleId ? `${reservation.vehicleId.brand || ''} ${reservation.vehicleId.name || ''}`.trim() : '',
                 reservation.status || '',
@@ -351,7 +294,7 @@ export default function MisVentasPage() {
                 reservation.expiresAt ? new Date(reservation.expiresAt).toLocaleDateString('es-AR') : ''
             ]))
             : filteredSales.map((sale) => ([
-                sale.commissionOnly ? 'Histórica · fecha sin confirmar' : new Date(sale.saleDate || sale.createdAt).toLocaleDateString('es-AR'),
+                sale.commissionOnly ? 'Histórica · fecha sin confirmar' : displayDay(saleDay(sale)),
                 sale.clientId?.fullName || sale.clientId?.firstName || sale.leadId?.name || '',
                 sale.vehicleId ? `${sale.vehicleId.brand || ''} ${sale.vehicleId.name || ''}`.trim() : '',
                 sale.status || '',
@@ -378,9 +321,9 @@ export default function MisVentasPage() {
         <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 p-4 pb-24 md:p-6">
             <div className="flex flex-col gap-4 border-b border-crm-border pb-5 lg:flex-row lg:items-start lg:justify-between">
                 <div>
-                    <h1 className="m-0 text-[26px] font-bold leading-tight text-crm-fg">Mis Ventas <span className="text-xl">🏆</span></h1>
+                    <h1 className="m-0 text-[26px] font-bold leading-tight text-crm-fg">Mis Ventas</h1>
                     <p className="m-0 mt-1 text-sm font-medium text-crm-fg-muted">
-                        {totals.total} ventas · {totals.active} en curso · {totals.closed} cerradas
+                        {totals.total} {totals.total === 1 ? 'venta' : 'ventas'} · {totals.active} en curso · {totals.closed} {totals.closed === 1 ? 'cerrada' : 'cerradas'}
                         {totals.cancelled > 0 && ' · ' + totals.cancelled + ' cancelada' + (totals.cancelled === 1 ? '' : 's') + ' aparte'}
                     </p>
                 </div>
@@ -432,7 +375,7 @@ export default function MisVentasPage() {
                 </div>
             )}
 
-            {pageLoading && mySales.length === 0 && myReservations.length === 0 ? (
+            {loading && !allSales.length ? (
                 <div className="flex h-64 items-center justify-center rounded-xl border border-crm-border bg-crm-surface">
                     <div className="flex flex-col items-center gap-3">
                         <div className="h-8 w-8 animate-spin rounded-full border-2 border-crm-border border-b-crm-red" />
@@ -441,16 +384,18 @@ export default function MisVentasPage() {
                 </div>
             ) : (
                 <>
-                    <SalesPerformanceDashboard 
-                        goalData={goalData}
-                        goalLoading={goalLoading}
-                        currentUser={user}
-                        totals={totals}
-                        mySales={mySales.filter(sale => !sale.commissionOnly)}
-                        myReservations={myReservations}
-                    />
-
-                    <SalesFilters filters={filters} setFilters={setFilters} onRefresh={loadData} loading={loading || reservationsLoading} />
+                    {reviewStale && autoReview && <p role="status" className="text-sm text-amber-300">
+                        Se muestra el último cálculo de comisiones. Se volverá a intentar la actualización en un minuto.
+                    </p>}
+                    {!error && !loading && <SalesPerformanceDashboard
+                        sales={mySales} history={history} reservations={reservationsError || reservationsLoading ? null : myReservations}
+                        review={user?.role === 'owner' ? review : null} month={filters.month} onMonth={selectMonth}
+                    />}
+                    <div className="min-w-0 space-y-2">
+                        <h2 className="m-0 text-base font-bold text-crm-fg">Detalle de operaciones · {monthTitle(filters.month)}</h2>
+                        <SalesFilters filters={filters} setFilters={setFilters} onRefresh={loadData}
+                            loading={loading || reservationsLoading} monthInSummary />
+                    </div>
 
                     {isReservationsTab ? (
                         <>
@@ -471,12 +416,14 @@ export default function MisVentasPage() {
                         </>
                     ) : (
                         <>
-                            {reviewStale && autoReview && <p role="status" className="text-sm text-amber-300">
-                                Se muestra el último cálculo de comisiones. Se volverá a intentar la actualización en un minuto.
-                            </p>}
                             {commissions && commissions.rows.size > 0 && (
-                                <CommissionReview commissions={commissions} review={review} user={user}
-                                    rate={rate} setRate={setRate}/>
+                                <details className="min-w-0 rounded-xl border border-crm-border bg-crm-surface">
+                                    <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-crm-fg">
+                                        Ver cálculo y simular comisión · {commissions.rows.size} {commissions.rows.size === 1 ? 'venta' : 'ventas'}
+                                    </summary>
+                                    <CommissionReview commissions={commissions} review={review} user={user}
+                                        rate={rate} setRate={setRate}/>
+                                </details>
                             )}
                             {commissions && filteredSales.filter(s => s.commissionOnly).map(sale => (
                                 <article key={sale._id} className="rounded-xl border border-crm-border bg-crm-surface p-4 text-sm text-crm-fg">
@@ -486,7 +433,8 @@ export default function MisVentasPage() {
                                     {renderCommission(sale)}
                                 </article>
                             ))}
-                            {tableSales.length === 0 && filteredSales.length > 0 ? null : <>
+                            {filteredSales.length === 0 && !error && !loading && <p className="rounded-xl border border-dashed border-crm-border px-4 py-6 text-center text-sm text-crm-fg-muted">No hay ventas para el período y los filtros elegidos.</p>}
+                            {tableSales.length > 0 && <>
                             <SalesTable sales={tableSales} renderCommission={renderCommission} onViewDetail={handleViewDetail} onDeleteSale={handleDeleteSale} />
                             <SaleMobileCards sales={tableSales} renderCommission={renderCommission} onViewDetail={handleViewDetail} onDeleteSale={handleDeleteSale} />
                             </>}

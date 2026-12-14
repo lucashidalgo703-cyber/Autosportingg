@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { displayDay, saleDay } from '../../../utils/mySalesPerformance';
 import { CarFront, ChevronRight, Search, ShoppingCart, User, Trash2 } from 'lucide-react';
 import SaleStatusBadge from './SaleStatusBadge';
 import { useAuth } from '../../../context/AuthContext';
@@ -34,7 +35,7 @@ export default function SaleMobileCards({ sales, onViewDetail, onDeleteSale, ren
                         <div className="flex items-start justify-between gap-3 border-b border-crm-border bg-crm-surface-raised/60 px-3 py-3">
                             <SaleStatusBadge status={sale.status} />
                             <div className="flex flex-col items-end">
-                                <span className="text-xs text-crm-fg-muted">{new Date(sale.saleDate || sale.createdAt).toLocaleDateString()}</span>
+                                <span className="text-xs text-crm-fg-muted">{renderCommission ? displayDay(saleDay(sale)) : new Date(sale.saleDate || sale.createdAt).toLocaleDateString()}</span>
                                 <span className="text-[10px] uppercase text-crm-fg-muted">{sale.paymentMethod || 'contado'}</span>
                             </div>
                         </div>

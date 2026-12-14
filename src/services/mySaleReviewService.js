@@ -41,10 +41,12 @@ export async function loadMySaleReview(user, sales, previewPlan = null) {
         Account.find({ isActive: { $ne: false } }).select('name isActive currency balance').lean(),
         FixedExpense.find().select('isActive startPeriod currency amount instances.period instances.status instances.currency instances.amount').lean(),
         Installment.find({ saleId: { $in: saleIds }, status: { $ne: 'anulada' } }).select('saleId installmentNumber currency status amount paidAmount').lean(),
-        Settlement.find({ status: { $ne: 'anulada' } }).select('includedSales.saleId paymentInfo.transactionId status').lean()
+        Settlement.find({ status: { $ne: 'anulada' } }).select('type username includedSales.saleId includedSales.amount paymentInfo.transactionId paymentInfo.accountId status totalAmount currency').lean()
     ]);
     const transactions = await Transaction.find({ $or: [
         { saleId: { $in: saleIds } }, { reservationId: { $in: reservations } },
+        { _id: { $in: settlements.filter(s => s.status === 'pagada' && s.type === 'ventas')
+            .map(s => s.paymentInfo?.transactionId).filter(Boolean) } },
         { installmentId: { $in: installments.map(i => i._id) } },
         { type: 'Egreso', status: 'pendiente' },
         { type: 'Egreso', accountAssignmentStatus: 'pending' },
