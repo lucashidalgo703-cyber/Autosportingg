@@ -1,3 +1,10 @@
+export function usdEquivalent(balance, quote) {
+    const { compra, rate: venta } = quote ?? {};
+    if (!Number.isFinite(balance) || ![compra, venta].every(n => Number.isFinite(n) && n > 0)) return null;
+    const midpoint = (compra + venta) / 2;
+    return { midpoint, pesos: balance * midpoint };
+}
+
 const toLocalDate = value => {
     if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
         const [year, month, day] = value.split('-').map(Number);

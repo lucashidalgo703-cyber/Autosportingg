@@ -1,11 +1,57 @@
 "use client";
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, CalendarDays, ChartNoAxesCombined, Wallet } from 'lucide-react';
-import { buildFinanceOverviewCharts } from '../../../utils/financeOverview';
+import { buildFinanceOverviewCharts, usdEquivalent } from '../../../utils/financeOverview';
 import { summarizeFinanceInstallments } from '../../../utils/financePresentation';
 
 const formatMoney = (amount, currency) => `${currency} ${Number(amount || 0).toLocaleString('es-AR')}`;
+
+function DollarEquivalent({ balance }) {
+    const [quote, setQuote] = useState(undefined);
+    useEffect(() => {
+        const controller = new AbortController();
+        let loading = false;
+        async function refresh() {
+            if (loading || document.hidden) return;
+            loading = true;
+            try {
+                const response = await fetch('/api/dolar-blue', { cache: 'no-store', signal: controller.signal });
+                const result = response.ok && await response.json();
+                if (!controller.signal.aborted) setQuote(result.ok ? result.data ?? null : null);
+            } catch {
+                if (!controller.signal.aborted) setQuote(null);
+            } finally {
+                loading = false;
+            }
+        }
+        refresh();
+        const timer = setInterval(refresh, 15 * 60 * 1000);
+        document.addEventListener('visibilitychange', refresh);
+        return () => {
+            controller.abort();
+            clearInterval(timer);
+            document.removeEventListener('visibilitychange', refresh);
+        };
+    }, []);
+
+    const conversion = usdEquivalent(balance, quote);
+    const manual = quote?.isManual || quote?.status === 'manual';
+    return (
+        <div className="min-w-0 space-y-1 rounded-xl border border-crm-border p-3 text-xs leading-5 text-crm-fg-muted tabular-nums sm:col-start-2" aria-live="polite">
+            {!conversion ? (quote === undefined ? 'Consultando dólar blue…' : 'Cotización de compra y venta no disponible.') : (
+                <>
+                    <div>Dólar blue · {manual ? 'Manual' : quote.status === 'outdated' ? 'Último disponible' : quote.source} · {quote.publishedAt || quote.lastFetchedDisplay}</div>
+                    {!manual && <div>Compra {formatMoney(quote.compra, '$')} · Venta {formatMoney(quote.rate, '$')}</div>}
+                    <div>{manual ? 'Valor manual' : 'Promedio'} {formatMoney(conversion.midpoint, '$')} por USD</div>
+                    <div className="border-t border-crm-border pt-2">Equivalente en pesos</div>
+                    <strong className="block break-words text-lg text-crm-fg">ARS {conversion.pesos.toLocaleString('es-AR', { maximumFractionDigits: 2 })}</strong>
+                    <div>Solo informativo. No se suma al saldo en pesos.</div>
+                </>
+            )}
+        </div>
+    );
+}
 
 export default function FinanceOverview({ balances, metrics, transactions = [], installments = [], onOpenAccounts, onOpenMovements, onOpenInstallments }) {
     const [chartCurrency, setChartCurrency] = useState('ARS');
@@ -29,8 +75,8 @@ export default function FinanceOverview({ balances, metrics, transactions = [], 
                                 <span className="mt-2 block text-[11px] text-crm-fg-muted">Saldo en cuentas · {currency}</span>
                             </button>
                         ))}
+                        <DollarEquivalent balance={balances.USD}/>
                     </div>
-                    <p className="mb-0 mt-3 text-xs leading-5 text-crm-fg-muted">Cada moneda se informa por separado, sin conversiones.</p>
                 </section>
 
                 <section className="min-w-0 rounded-2xl border border-crm-border bg-crm-surface p-4 sm:p-5" aria-labelledby="finance-activity-heading">

@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import { buildFinanceOverviewCharts } from '../src/utils/financeOverview.js';
+import { buildFinanceOverviewCharts, usdEquivalent } from '../src/utils/financeOverview.js';
+
+assert.deepEqual(usdEquivalent(6200, { compra: 1660, rate: 1680 }), { midpoint: 1670, pesos: 10354000 });
+assert.equal(usdEquivalent(0, { compra: 1, rate: 2 }).pesos, 0);
+assert.equal(usdEquivalent(100, { compra: 1, rate: 1.01 }).midpoint, 1.005);
+for (const invalid of [null, { rate: 1 }, { compra: 0, rate: 1 }, { compra: 1, rate: Infinity }]) {
+    assert.equal(usdEquivalent(6200, invalid), null);
+}
 
 const now = new Date(2026, 10, 11, 12);
 const rows = [
