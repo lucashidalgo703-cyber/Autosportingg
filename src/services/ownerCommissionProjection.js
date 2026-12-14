@@ -14,15 +14,17 @@ export function commissionShare(car, fallback) {
     const purchase = car.purchasePaymentState || {};
     const investment = joint.hasPartner || purchase.isSharedInvestment || car.isSharedInvestment ||
         car.investor?.name || car.investor?.percentage > 0;
-    if (!investment) return fallback;
     const known = stockOwnership(car);
+    // A zero investor percentage is not evidence of full agency ownership.
+    if (!known.ownershipKnown || known.type === 'tercero' || known.type === 'consignacion') return null;
+    if (!investment) return known.type === 'propio' && fallback === known.ownPct ? known.ownPct : null;
     const percentages = [
         car.investor?.percentage > 0 ? car.investor.percentage : null,
         joint.hasPartner ? joint.partnerPercentage : null,
         joint.hasPartner && joint.agencyPercentage != null ? 100 - joint.agencyPercentage : null,
         purchase.isSharedInvestment ? purchase.partnerPercentage : null
     ].filter(v => v != null);
-    if (!known.ownershipKnown || !percentages.length ||
+    if (!percentages.length ||
         percentages.some(v => !Number.isFinite(v) || v < 0 || v > 100 || roundMoney(100 - v) !== known.ownPct)) return null;
     return known.ownPct;
 }
@@ -42,13 +44,16 @@ export function projectOwnerHistory({ user, sales, plan, cars }) {
     const owner = id(user.id || user._id || user.userId);
     if (!owner || user.role !== 'owner' || plan._id !== owner || plan.version !== 1) throw Error('Conciliación inválida');
     const own = new Map(sales.filter(s => isMySaleOrReservation(s, user)).map(s => [id(s), s]));
-    const excluded = plan.exclude.filter(row => id(own.get(row.saleId)?.vehicleId) === row.vehicleId).map(row => row.saleId);
+    // A held sale must stay out of the owner's calculation, even if the
+    // vehicle is relinked later. The import verifies the original pair of IDs.
+    const excluded = plan.exclude.map(row => row.saleId);
+    const held = new Set(excluded);
     const changes = {};
     const supplements = [];
     const issues = [];
     const byCar = new Map(cars.map(c => [id(c), c]));
     for (const sale of own.values()) {
-        if (!active(sale)) continue;
+        if (!active(sale) || held.has(id(sale))) continue;
         const share = commissionShare(sale.vehicleId, sale.profitability?.agencySharePercentage);
         if (share == null) changes[id(sale)] = { blocked: true };
         else if (share !== sale.profitability?.agencySharePercentage) changes[id(sale)] = { share };

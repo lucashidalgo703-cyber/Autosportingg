@@ -4,6 +4,11 @@ import { commissionHistory, commissionSummary } from '../src/utils/mySaleCommiss
 
 const user = { id: 'owner', username: 'Titular QA', role: 'owner' };
 const car = { _id: 'car', agencyOwned: true };
+assert.equal(commissionShare(car, 100), 100);
+assert.equal(commissionShare({ agencyOwned: false, investor: { percentage: 0 } }, 100), null);
+assert.equal(commissionShare({ agencyOwned: false }, 100), null);
+assert.equal(commissionShare({ ...car, consignedBy: 'QA' }, 100), null);
+assert.equal(commissionShare({}, 100), null);
 assert.equal(commissionShare({ ...car, investor: { percentage: 35 } }, 100), 65);
 assert.equal(commissionShare({ ...car, jointOwnership: { hasPartner: true, agencyPercentage: 45 } }, 100), 45);
 assert.equal(commissionShare({ ...car, purchasePaymentState: { isSharedInvestment: true, partnerPercentage: 70 } }, 100), 30);
@@ -21,6 +26,11 @@ const plan = { version: 1, _id: user.id, lines: [{ saleId: 'one', vehicleId: 'ca
 const projection = () => projectOwnerHistory({ user, sales, plan, cars: [] });
 const history = commissionHistory(sales, projection());
 assert.equal(history.length, 1);
+const relinked = sales.map(s => s._id === 'other'
+    ? { ...s, status: 'entregada', vehicleId: { _id: 'relinked', agencyOwned: true } } : s);
+const afterRelink = projectOwnerHistory({ user, sales: relinked, plan, cars: [] });
+assert.deepEqual(commissionHistory(relinked, afterRelink).map(s => s._id), ['one']);
+assert.deepEqual(Object.keys(afterRelink.changes), ['one']);
 assert.equal(sales[0].profitability.totalExpenses, 1000);
 assert.equal(sales.length, 2);
 const evidence = { rows: { one: { warnings: [], confirmed: true } }, advances: [{ transactionId: 'payment', currency: 'ARS', amount: 50 }] };

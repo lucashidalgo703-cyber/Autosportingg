@@ -5200,7 +5200,7 @@ app.get('/api/admin/sales', authenticateToken, requirePermission(PERMISSIONS.VEN
             .populate({
                 path: 'vehicleId',
                 select: 'brand name model year plateOrVin price currency status purchasePrice purchaseCurrency expenses tradeInOrigin investor jointOwnership agencyOwned consignedBy ownerName'
-                    + (reviewRequested ? ' purchasePaymentState.isSharedInvestment purchasePaymentState.partnerPercentage' : '')
+                    + (reviewRequested ? ' purchasePaymentState.isSharedInvestment purchasePaymentState.partnerPercentage isSharedInvestment origin origen' : '')
             })
             .populate({
                 path: 'reservationId',

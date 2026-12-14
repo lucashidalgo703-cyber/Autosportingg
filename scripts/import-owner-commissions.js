@@ -25,7 +25,7 @@ export async function importOwnerCommissions(input, approval = null) {
     assert.equal(new Set(ids).size, ids.length);
     const saleRows = await Sale.find({ _id: { $in: ids } })
         .select('assignedTo salesperson salespersonId user vehicleId status salePrice saleCurrency exchangeRate saleExpenses commissionSettings tradeIns tradeInTotalAmount paymentMethod reservationId financingDetails')
-        .populate('vehicleId', 'name brand year plateOrVin investor jointOwnership agencyOwned purchasePaymentState.isSharedInvestment purchasePaymentState.partnerPercentage purchasePrice currency purchaseCurrency tradeInOrigin expenses status')
+        .populate('vehicleId', 'name brand year plateOrVin investor jointOwnership agencyOwned consignedBy isSharedInvestment origin origen purchasePaymentState.isSharedInvestment purchasePaymentState.partnerPercentage purchasePrice currency purchaseCurrency tradeInOrigin expenses status')
         .populate('reservationId', 'depositAmount depositCurrency')
         .lean();
     assert.equal(saleRows.length, ids.length, 'Falta una venta del corte');

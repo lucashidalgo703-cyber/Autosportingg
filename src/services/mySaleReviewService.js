@@ -17,7 +17,7 @@ export async function loadMySaleReview(user, sales, previewPlan = null) {
     const plan = previewPlan ?? await Account.db.db.collection('ownerCommissionReviews').findOne({ _id: owner });
     const cars = plan?.supplements?.length ? await Car.find({
         _id: { $in: plan.supplements.flatMap(line => [line.vehicleId, line.originId]) }
-    }).select('brand name year plateOrVin status purchasePrice purchaseCurrency currency expenses tradeInOrigin investor jointOwnership purchasePaymentState.isSharedInvestment purchasePaymentState.partnerPercentage agencyOwned').lean() : [];
+    }).select('brand name year plateOrVin status purchasePrice purchaseCurrency currency expenses tradeInOrigin investor jointOwnership purchasePaymentState.isSharedInvestment purchasePaymentState.partnerPercentage agencyOwned consignedBy isSharedInvestment origin origen').lean() : [];
     const projection = projectOwnerHistory({ user, sales, cars, plan: plan || {
         _id: owner, version: 1, exclude: [], lines: [], supplements: []
     } });
