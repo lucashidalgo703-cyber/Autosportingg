@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../../../context/AuthContext';
+import { hasPermission, PERMISSIONS } from '../../../../utils/adminPermissions';
 import { ArrowLeft } from 'lucide-react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
@@ -39,6 +40,7 @@ export default function VehicleDetailPage() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [isEditOpen, setIsEditOpen] = useState(false);
+    const editVehicle = hasPermission(user, PERMISSIONS.STOCK_WRITE) ? () => setIsEditOpen(true) : undefined;
     const [isExpenseOpen, setIsExpenseOpen] = useState(false);
     const [isReservationOpen, setIsReservationOpen] = useState(false);
     const [isCancelReservationOpen, setIsCancelReservationOpen] = useState(false);
@@ -233,19 +235,19 @@ export default function VehicleDetailPage() {
     return (
         <>
                 <div className="flex flex-col gap-6 crm-no-print">
-                    <VehicleDetailHeader vehicle={vehicle} activeReservation={activeReservation} returnTo={returnTo} />
+                    <VehicleDetailHeader vehicle={vehicle} activeReservation={activeReservation} returnTo={returnTo} onEdit={editVehicle} />
                     {user?.role === 'owner' && <Link href={'/admin/agenda/publicaciones?vehicleId=' + vehicle.id} className="self-start rounded-lg border border-crm-border bg-crm-surface px-3 py-2 text-sm font-semibold">Revisiones de publicación de esta unidad</Link>}
                     
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                         {/* Columna Principal (2/3) */}
                         <div className="lg:col-span-2 flex flex-col gap-6">
-                            <VehicleFinancialSummary vehicle={vehicle} onEdit={() => setIsEditOpen(true)} onPaymentSaved={fetchCar} />
+                            <VehicleFinancialSummary vehicle={vehicle} onEdit={editVehicle} onPaymentSaved={fetchCar} />
                             <VehicleOpportunityCostPanel vehicle={vehicle} />
                             <TradeInChainPanel carId={vehicle.id} onUpdated={fetchCar} />
                             <div id="fotos-del-vehiculo" className="scroll-mt-24">
                                 <VehicleImagesPanel vehicle={vehicle} onSaveComplete={fetchCar} />
                             </div>
-                            <VehicleInfoPanel vehicle={vehicle} onEdit={() => setIsEditOpen(true)} />
+                            <VehicleInfoPanel vehicle={vehicle} onEdit={editVehicle} />
                             <VehicleHistoryTimeline vehicle={vehicle} />
                         </div>
                         
@@ -254,7 +256,7 @@ export default function VehicleDetailPage() {
                             <VehicleWebStatusPanel vehicle={vehicle} onSaveComplete={fetchCar} />
                             <VehicleActionsPanel 
                                 vehicle={vehicle} 
-                                onEdit={() => setIsEditOpen(true)}
+                                onEdit={editVehicle}
                                 onAddExpense={() => setIsExpenseOpen(true)}
                                 onReserve={() => setIsReservationOpen(true)}
                                 onCancelReserve={() => setIsCancelReservationOpen(true)}
@@ -270,12 +272,14 @@ export default function VehicleDetailPage() {
                     </div>
                 </div>
 
-                <VehicleEditModal 
-                    isOpen={isEditOpen} 
-                    onClose={() => setIsEditOpen(false)} 
-                    onSave={handleSaveVehicle} 
-                    vehicleData={vehicle} 
-                />
+                {isEditOpen && editVehicle && (
+                    <VehicleEditModal
+                        isOpen={isEditOpen}
+                        onClose={() => setIsEditOpen(false)}
+                        onSave={handleSaveVehicle}
+                        vehicleData={vehicle}
+                    />
+                )}
                 
                 <ExpenseAddModal 
                     isOpen={isExpenseOpen} 

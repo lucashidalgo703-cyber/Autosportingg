@@ -7,8 +7,41 @@ import { parseArgentineMoney } from '../../../utils/saleCommercial';
 import { stockCurrency } from '../../../utils/inventoryStock';
 import { changedVehiclePayload, hasVehicleFormChange, investorFormFields, validateVehicleFinancialChanges } from './vehicleFormIntegrity';
 
+const fieldClass = 'w-full min-w-0 min-h-11 rounded-lg border border-crm-border bg-crm-bg px-3 py-2 text-base sm:text-sm text-crm-fg focus:outline-none focus:ring-1 focus:ring-crm-red';
+const labelClass = 'block text-xs font-medium text-crm-fg-muted uppercase tracking-wider mb-1.5';
+
+function VehiclePriceField({ label, name, currencyName, currencyLabel, form, initial, onChange }) {
+    const amount = parseArgentineMoney(form[name]);
+    const changed = hasVehicleFormChange(form, initial, [name, currencyName]);
+    return (
+        <div className="min-w-0">
+            <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
+                <label className="min-w-0">
+                    <span className={labelClass}>{label}</span>
+                    <input className={fieldClass} type="text" inputMode="decimal" name={name} value={form[name] ?? ''}
+                        placeholder="Sin cargar" required={name === 'price' && changed} onChange={onChange} />
+                </label>
+                <label>
+                    <span className={labelClass}>Moneda</span>
+                    <select className={fieldClass} aria-label={currencyLabel} name={currencyName} value={form[currencyName] ?? ''}
+                        required={changed && amount > 0} onChange={onChange}>
+                        <option value="">Elegir</option>
+                        <option value="ARS">ARS</option>
+                        <option value="USD">USD</option>
+                    </select>
+                </label>
+            </div>
+            {Number.isFinite(amount) && amount > 0 && (
+                <p className="mt-1 text-xs text-crm-fg-muted tabular-nums">
+                    {form[currencyName] || 'Moneda pendiente'} {amount.toLocaleString('es-AR')}
+                </p>
+            )}
+        </div>
+    );
+}
+
 export default function VehicleEditModal({ isOpen, onClose, onSave, vehicleData }) {
-    const [formData, setFormData] = useState({});
+    const [formData, setFormData] = useState(null);
     const [docFiles, setDocFiles] = useState({});
     const [deletedDocs, setDeletedDocs] = useState([]);
     const [isSaving, setIsSaving] = useState(false);
@@ -47,8 +80,12 @@ export default function VehicleEditModal({ isOpen, onClose, onSave, vehicleData 
                 purchasePriceChangeType: 'correccion_precio',
                 purchasePriceJustification: '',
                 purchasePriceExpenseConcept: '',
-                agencyOwned: vehicleData._original?.agencyOwned || vehicleData.origen === 'propio' || false,
-                consignedBy: vehicleData._original?.consignedBy || (vehicleData.origen === 'consignación' ? 'Consignador' : ''),
+                ownerName: vehicleData._original?.ownerName ?? '',
+                agencyOwned: vehicleData._original?.agencyOwned,
+                origin: vehicleData._original?.consignedBy ? 'consignación'
+                    : vehicleData._original?.agencyOwned === true ? 'propio'
+                    : vehicleData._original?.agencyOwned === false ? 'tercero' : '',
+                consignedBy: vehicleData._original?.consignedBy ?? '',
                 plateOrVin: vehicleData.dominio || '',
                 location: vehicleData._original?.location || 'Salón Principal',
                 notes: vehicleData.observaciones === 'Sin observaciones.' ? '' : vehicleData.observaciones,
@@ -70,7 +107,7 @@ export default function VehicleEditModal({ isOpen, onClose, onSave, vehicleData 
         }
     }, [isOpen, vehicleData]);
 
-    if (!isOpen) return null;
+    if (!isOpen || !formData) return null;
 
     const handleLookupInfoAuto = async () => {
         try {
@@ -134,16 +171,21 @@ export default function VehicleEditModal({ isOpen, onClose, onSave, vehicleData 
     };
 
     const handleOrigenChange = (e) => {
-        const val = e.target.value;
+        const origin = e.target.value;
         setFormData(prev => ({
             ...prev,
-            agencyOwned: val === 'propio',
-            consignedBy: val === 'consignación' ? (prev.consignedBy || 'Dueño ') : ''
+            origin,
+            agencyOwned: origin === 'propio',
+            consignedBy: origin === 'consignación' ? initialForm.current.consignedBy : ''
         }));
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (formData.origin === 'consignación' && !formData.consignedBy.trim()) {
+            toast.error('Indicá quién consignó el vehículo.');
+            return;
+        }
         const financialError = validateVehicleFinancialChanges(formData, initialForm.current);
         if (financialError) { toast.error(financialError); return; }
         
@@ -207,8 +249,9 @@ export default function VehicleEditModal({ isOpen, onClose, onSave, vehicleData 
                     purchasePriceJustification: String(formData.purchasePriceJustification).trim(),
                     purchasePriceExpenseConcept: String(formData.purchasePriceExpenseConcept || '').trim()
                 } : {}),
+                ownerName: formData.ownerName.trim(),
                 agencyOwned: formData.agencyOwned,
-                consignedBy: formData.consignedBy,
+                consignedBy: formData.consignedBy.trim(),
                 plateOrVin: formData.plateOrVin,
                 location: formData.location,
                 notes: formData.notes,
@@ -300,11 +343,11 @@ export default function VehicleEditModal({ isOpen, onClose, onSave, vehicleData 
     const investmentChanged = hasVehicleFormChange(formData, initialForm.current, investorFormFields);
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-sm animate-fadeIn">
-            <div className="bg-crm-surface border border-crm-border rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden relative">
+        <div role="dialog" aria-modal="true" aria-label="Editar vehículo" className="fixed inset-0 z-[60] flex items-center justify-center p-2 sm:p-5 bg-black/85 backdrop-blur-sm animate-fadeIn">
+            <div className="bg-crm-surface border border-crm-border rounded-2xl w-full max-w-4xl max-h-[95dvh] flex flex-col shadow-2xl overflow-hidden relative">
                 
                 {/* Header fijo al tope del modal (sin sticky problemático) */}
-                <div className="flex items-center justify-between px-6 py-4 border-b border-crm-border bg-crm-surface-raised shrink-0">
+                <div className="flex items-center justify-between px-3 sm:px-6 py-4 border-b border-crm-border bg-crm-surface-raised shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-lg bg-crm-red/10 border border-crm-red/30 flex items-center justify-center text-crm-red shrink-0">
                             <Edit size={16} />
@@ -333,9 +376,124 @@ export default function VehicleEditModal({ isOpen, onClose, onSave, vehicleData 
                     </div>
                 </div>
 
-                <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden">
-                    {/* Contenido con scroll independiente sin superposición */}
-                    <div className="p-6 overflow-y-auto flex-1 custom-scrollbar space-y-8">
+                <form onSubmit={handleSubmit} className="flex min-h-0 flex-col flex-1 overflow-hidden">
+                    <div className="min-h-0 p-4 sm:p-6 overflow-y-auto overscroll-contain flex-1 custom-scrollbar space-y-8">
+                        <section aria-label="Precios y dueño" className="space-y-4">
+                            <h3 className="text-crm-red font-semibold border-b border-crm-border pb-2">Precios y dueño</h3>
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                {vehicleData.financialAccess !== false && (
+                                    <VehiclePriceField label={isTradeIn ? 'Valor de compra / toma' : 'Valor de compra'}
+                                        name="purchasePrice" currencyName="purchaseCurrency" currencyLabel="Moneda del costo de compra o toma"
+                                        form={formData} initial={initialForm.current} onChange={handleChange} />
+                                )}
+                                <VehiclePriceField label="Valor de venta" name="price" currencyName="currency"
+                                    currencyLabel="Moneda del precio publicado" form={formData} initial={initialForm.current} onChange={handleChange} />
+                                <label className="min-w-0">
+                                    <span className={labelClass}>Dueño / Razón social</span>
+                                    <input name="ownerName" type="text" value={formData.ownerName ?? ''} onChange={handleChange}
+                                        placeholder="Nombre del titular" className={fieldClass} />
+                                </label>
+                                <label className="min-w-0">
+                                    <span className={labelClass}>Origen del vehículo</span>
+                                    <select name="origin" value={formData.origin ?? ''} onChange={handleOrigenChange} className={fieldClass}>
+                                        <option value="" disabled>Por verificar</option>
+                                        <option value="propio">Propio (Agencia)</option>
+                                        <option value="tercero">Tercero</option>
+                                        <option value="consignación">Consignación</option>
+                                    </select>
+                                </label>
+                                {formData.origin === 'consignación' && (
+                                    <label className="min-w-0 sm:col-span-2">
+                                        <span className={labelClass}>Consignado por *</span>
+                                        <input name="consignedBy" type="text" required value={formData.consignedBy} onChange={handleChange}
+                                            placeholder="Nombre del consignante" className={fieldClass} />
+                                    </label>
+                                )}
+                            </div>
+                            {hasPurchasePriceChanged && (
+                                <div className="flex flex-col gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                        <span className="font-bold text-amber-300">Justificación obligatoria por cambio de costo</span>
+                                        <span className="text-crm-fg-muted">
+                                            Anterior: {initialForm.current.purchaseCurrency} {initialPurchasePrice.toLocaleString('es-AR')} → Nuevo: {formData.purchaseCurrency} {currentPurchasePrice.toLocaleString('es-AR')}
+                                        </span>
+                                    </div>
+
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-[11px] font-semibold uppercase tracking-wider text-crm-fg-muted">Tipo de modificación *</label>
+                                        <select
+                                            aria-label="Tipo de modificación de compra" name="purchasePriceChangeType"
+                                            value={formData.purchasePriceChangeType || 'correccion_precio'}
+                                            onChange={handleChange}
+                                            className="w-full min-w-0 rounded-lg border border-crm-border bg-crm-bg px-3 py-2 text-xs text-white focus:border-crm-red focus:outline-none"
+                                        >
+                                            <option value="correccion_precio">Corrección del precio de compra / valor de toma acordado</option>
+                                            <option value="gasto_adicional">Gasto adicional del vehículo (taller, gestoría, traslado, alistamiento)</option>
+                                        </select>
+                                        <p className="m-0 text-[11px] text-crm-fg-muted">
+                                            {formData.purchasePriceChangeType === 'gasto_adicional'
+                                                ? `Se mantendrá el costo base original (${formData.purchaseCurrency} ${initialPurchasePrice.toLocaleString('es-AR')}) y se sumará únicamente la diferencia (${formData.purchaseCurrency} ${Math.max(0, currentPurchasePrice - initialPurchasePrice).toLocaleString('es-AR')}) como gasto del vehículo, sin duplicar costos.`
+                                                : 'Se corregirá el valor base de compra/toma sin generar un gasto adicional ni un egreso duplicado.'}
+                                        </p>
+                                    </div>
+
+                                    {formData.purchasePriceChangeType === 'gasto_adicional' && (
+                                        <div className="flex flex-col gap-1.5">
+                                            <label className="text-[11px] font-semibold uppercase tracking-wider text-crm-fg-muted">Concepto del gasto adicional</label>
+                                            <input
+                                                type="text"
+                                                name="purchasePriceExpenseConcept"
+                                                value={formData.purchasePriceExpenseConcept || ''}
+                                                onChange={handleChange}
+                                                placeholder="Ej: Reparación tren delantero / Gestoría / Chapista"
+                                                className="rounded-lg border border-crm-border bg-crm-bg px-3 py-2 text-xs text-white focus:border-crm-red focus:outline-none"
+                                            />
+                                        </div>
+                                    )}
+
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-[11px] font-semibold uppercase tracking-wider text-crm-fg-muted">Motivo / Justificación para el Historial Interno *</label>
+                                        <input
+                                            type="text"
+                                            required
+                                            aria-label="Motivo del cambio de compra" name="purchasePriceJustification"
+                                            value={formData.purchasePriceJustification || ''}
+                                            onChange={handleChange}
+                                            placeholder="Explicá por qué se modifica el valor de compra/toma..."
+                                            className="rounded-lg border border-crm-border bg-crm-bg px-3 py-2 text-xs text-white focus:border-crm-red focus:outline-none"
+                                        />
+                                    </div>
+                                </div>
+                            )}
+                            <div className="flex flex-col gap-3 p-4 bg-crm-surface-raised border border-crm-border rounded-lg">
+                                <label className="flex items-center gap-3 cursor-pointer group w-fit">
+                                    <input type="checkbox" name="isSharedInvestment" checked={formData.isSharedInvestment} onChange={handleChange} className="shrink-0 w-5 h-5 rounded border-blue-500 text-blue-500 focus:ring-blue-500 bg-crm-bg cursor-pointer" />
+                                    <div className="flex flex-col">
+                                        <span className="text-white font-medium group-hover:text-blue-400 transition-colors text-sm">Vehículo con inversión compartida</span>
+                                        <span className="text-[10px] text-crm-fg-muted">Participación real del inversor, incluido el caso 100% del inversor.</span>
+                                    </div>
+                                </label>
+
+                                {formData.isSharedInvestment && (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-2 p-3 bg-blue-500/10 border border-blue-500/20 rounded-lg">
+                                        <div className="flex flex-col gap-1.5">
+                                            <label className="text-xs font-medium text-crm-fg-muted uppercase tracking-wider">Nombre del Inversor *</label>
+                                            <input list="edit-companies-datalist" type="text" aria-label="Nombre del inversor" name="investorName" value={formData.investorName || ''} onChange={handleChange} required={formData.isSharedInvestment && investmentChanged} placeholder="Seleccionar empresa o nombre..." className="bg-crm-bg border border-crm-border text-crm-fg rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
+                                            <datalist id="edit-companies-datalist">
+                                                <option value="LHIVER" />
+                                                <option value="AUTOTERRA" />
+                                                <option value="AKAR" />
+                                                <option value="ALWAYS SAS" />
+                                            </datalist>
+                                        </div>
+                                        <div className="flex flex-col gap-1.5">
+                                            <label className="text-xs font-medium text-crm-fg-muted uppercase tracking-wider">Porcentaje (%) *</label>
+                                            <input aria-label="Porcentaje real del inversor" type="number" name="investorPercentage" value={formData.investorPercentage ?? ''} onChange={handleChange} required={formData.isSharedInvestment && investmentChanged} min="0.01" max="100" step="0.01" placeholder="Porcentaje pendiente" className="bg-crm-bg border border-crm-border text-crm-fg rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        </section>
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                         
                         {/* DATOS PÚBLICOS */}
@@ -392,22 +550,6 @@ export default function VehicleEditModal({ isOpen, onClose, onSave, vehicleData 
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-[1fr_80px] gap-4">
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs font-medium text-crm-fg-muted uppercase tracking-wider">Precio Publicado *</label>
-                                    <input type="number" required={hasVehicleFormChange(formData, initialForm.current, ['price'])} min="0" name="price" value={formData.price} onChange={handleChange} className="bg-crm-bg border border-crm-border text-crm-fg rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-crm-red focus:ring-1 focus:ring-crm-red" />
-                                </div>
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs font-medium text-crm-fg-muted uppercase tracking-wider">Moneda</label>
-                                    <select aria-label="Moneda del precio publicado" name="currency" value={formData.currency} required={hasVehicleFormChange(formData, initialForm.current, ['price', 'currency']) && Number(formData.price) > 0} onChange={handleChange} className="bg-crm-bg border border-crm-border text-crm-fg rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-crm-red focus:ring-1 focus:ring-crm-red">
-                                        <option value="">Moneda pendiente</option>
-                                        <option value="USD">USD</option>
-                                        <option value="U$S">U$S</option>
-                                        <option value="ARS">ARS</option>
-                                        <option value="$">$</option>
-                                    </select>
-                                </div>
-                            </div>
 
                             <div className="flex flex-col gap-3 mt-2 bg-crm-surface-raised p-4 rounded-lg border border-crm-border">
                                 <label className="flex items-center gap-3 cursor-pointer group">
@@ -433,40 +575,6 @@ export default function VehicleEditModal({ isOpen, onClose, onSave, vehicleData 
                                 Datos Internos (Solo CRM)
                             </h3>
                             
-                            <div className="grid grid-cols-[1fr_80px] gap-4">
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs font-medium text-crm-fg-muted uppercase tracking-wider flex items-center justify-between">
-                                        <span>{isTradeIn ? 'Valor de Toma Acordado' : 'Costo de Compra / Toma'}</span>
-                                        {isTradeIn && (
-                                            <span className="text-[10px] text-purple-400 bg-purple-500/10 px-1.5 py-0.5 rounded border border-purple-500/30">
-                                                Permuta
-                                            </span>
-                                        )}
-                                    </label>
-                                    <input
-                                        type="text"
-                                        inputMode="decimal"
-                                        name="purchasePrice"
-                                        value={formData.purchasePrice}
-                                        onChange={handleChange}
-                                        placeholder="0"
-                                        className="bg-crm-bg border border-crm-border text-crm-fg rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-crm-red focus:ring-1 focus:ring-crm-red font-mono"
-                                    />
-                                    {Number.isFinite(currentPurchasePrice) && currentPurchasePrice > 0 && (
-                                        <span className="text-[10px] text-crm-fg-muted">
-                                            Interpretado: {formData.purchaseCurrency} {currentPurchasePrice.toLocaleString('es-AR')}
-                                        </span>
-                                    )}
-                                </div>
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs font-medium text-crm-fg-muted uppercase tracking-wider">Moneda</label>
-                                    <select aria-label="Moneda del costo de compra o toma" name="purchaseCurrency" value={formData.purchaseCurrency} required={hasVehicleFormChange(formData, initialForm.current, ['purchasePrice', 'purchaseCurrency']) && Number(currentPurchasePrice) > 0} onChange={handleChange} className="bg-crm-bg border border-crm-border text-crm-fg rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-crm-red focus:ring-1 focus:ring-crm-red">
-                                        <option value="">Moneda pendiente</option>
-                                        <option value="USD">USD</option>
-                                        <option value="ARS">ARS</option>
-                                    </select>
-                                </div>
-                            </div>
 
                             {/* RECUADRO OFICIAL INFOAUTO */}
                             <div className="flex flex-col gap-3 rounded-xl border border-blue-500/30 bg-blue-500/5 p-4 relative overflow-hidden">
@@ -644,111 +752,6 @@ export default function VehicleEditModal({ isOpen, onClose, onSave, vehicleData 
                                 )}
                             </div>
 
-                            {hasPurchasePriceChanged && (
-                                <div className="flex flex-col gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5">
-                                    <div className="flex items-center justify-between text-xs">
-                                        <span className="font-bold text-amber-300">Justificación obligatoria por cambio de costo</span>
-                                        <span className="text-crm-fg-muted">
-                                            Anterior: {formData.purchaseCurrency} {initialPurchasePrice.toLocaleString('es-AR')} → Nuevo: {formData.purchaseCurrency} {currentPurchasePrice.toLocaleString('es-AR')}
-                                        </span>
-                                    </div>
-
-                                    <div className="flex flex-col gap-1.5">
-                                        <label className="text-[11px] font-semibold uppercase tracking-wider text-crm-fg-muted">Tipo de modificación *</label>
-                                        <select
-                                            name="purchasePriceChangeType"
-                                            value={formData.purchasePriceChangeType || 'correccion_precio'}
-                                            onChange={handleChange}
-                                            className="rounded-lg border border-crm-border bg-crm-bg px-3 py-2 text-xs text-white focus:border-crm-red focus:outline-none"
-                                        >
-                                            <option value="correccion_precio">Corrección del precio de compra / valor de toma acordado</option>
-                                            <option value="gasto_adicional">Gasto adicional del vehículo (taller, gestoría, traslado, alistamiento)</option>
-                                        </select>
-                                        <p className="m-0 text-[11px] text-crm-fg-muted">
-                                            {formData.purchasePriceChangeType === 'gasto_adicional'
-                                                ? `Se mantendrá el costo base original (${formData.purchaseCurrency} ${initialPurchasePrice.toLocaleString('es-AR')}) y se sumará únicamente la diferencia (${formData.purchaseCurrency} ${Math.max(0, currentPurchasePrice - initialPurchasePrice).toLocaleString('es-AR')}) como gasto del vehículo, sin duplicar costos.`
-                                                : 'Se corregirá el valor base de compra/toma sin generar un gasto adicional ni un egreso duplicado.'}
-                                        </p>
-                                    </div>
-
-                                    {formData.purchasePriceChangeType === 'gasto_adicional' && (
-                                        <div className="flex flex-col gap-1.5">
-                                            <label className="text-[11px] font-semibold uppercase tracking-wider text-crm-fg-muted">Concepto del gasto adicional</label>
-                                            <input
-                                                type="text"
-                                                name="purchasePriceExpenseConcept"
-                                                value={formData.purchasePriceExpenseConcept || ''}
-                                                onChange={handleChange}
-                                                placeholder="Ej: Reparación tren delantero / Gestoría / Chapista"
-                                                className="rounded-lg border border-crm-border bg-crm-bg px-3 py-2 text-xs text-white focus:border-crm-red focus:outline-none"
-                                            />
-                                        </div>
-                                    )}
-
-                                    <div className="flex flex-col gap-1.5">
-                                        <label className="text-[11px] font-semibold uppercase tracking-wider text-crm-fg-muted">Motivo / Justificación para el Historial Interno *</label>
-                                        <input
-                                            type="text"
-                                            required
-                                            name="purchasePriceJustification"
-                                            value={formData.purchasePriceJustification || ''}
-                                            onChange={handleChange}
-                                            placeholder="Explicá por qué se modifica el valor de compra/toma..."
-                                            className="rounded-lg border border-crm-border bg-crm-bg px-3 py-2 text-xs text-white focus:border-crm-red focus:outline-none"
-                                        />
-                                    </div>
-                                </div>
-                            )}
-
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs font-medium text-crm-fg-muted uppercase tracking-wider">Origen del Vehículo</label>
-                                    <select 
-                                        value={formData.agencyOwned ? 'propio' : (formData.consignedBy ? 'consignación' : 'tercero')} 
-                                        onChange={handleOrigenChange} 
-                                        className="bg-crm-bg border border-crm-border text-crm-fg rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-crm-red focus:ring-1 focus:ring-crm-red"
-                                    >
-                                        <option value="propio">Propio (Agencia)</option>
-                                        <option value="consignación">Consignación</option>
-                                        <option value="tercero">Tercero</option>
-                                    </select>
-                                </div>
-                                {!formData.agencyOwned && (
-                                    <div className="flex flex-col gap-1.5">
-                                        <label className="text-xs font-medium text-crm-fg-muted uppercase tracking-wider">Consignado Por</label>
-                                        <input type="text" name="consignedBy" value={formData.consignedBy} onChange={handleChange} placeholder="Nombre del dueño" className="bg-crm-bg border border-crm-border text-crm-fg rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-crm-red focus:ring-1 focus:ring-crm-red" />
-                                    </div>
-                                )}
-                            </div>
-
-                            <div className="flex flex-col gap-3 p-4 bg-crm-surface-raised border border-crm-border rounded-lg">
-                                <label className="flex items-center gap-3 cursor-pointer group w-fit">
-                                    <input type="checkbox" name="isSharedInvestment" checked={formData.isSharedInvestment} onChange={handleChange} className="w-5 h-5 rounded border-blue-500 text-blue-500 focus:ring-blue-500 bg-crm-bg cursor-pointer" />
-                                    <div className="flex flex-col">
-                                        <span className="text-white font-medium group-hover:text-blue-400 transition-colors text-sm">Vehículo con inversión compartida</span>
-                                        <span className="text-[10px] text-crm-fg-muted">Participación real del inversor, incluido el caso 100% del inversor.</span>
-                                    </div>
-                                </label>
-
-                                {formData.isSharedInvestment && (
-                                    <div className="grid grid-cols-2 gap-4 mt-2 p-3 bg-blue-500/10 border border-blue-500/20 rounded-lg">
-                                        <div className="flex flex-col gap-1.5">
-                                            <label className="text-xs font-medium text-crm-fg-muted uppercase tracking-wider">Nombre del Inversor *</label>
-                                            <input list="edit-companies-datalist" type="text" name="investorName" value={formData.investorName || ''} onChange={handleChange} required={formData.isSharedInvestment && investmentChanged} placeholder="Seleccionar empresa o nombre..." className="bg-crm-bg border border-crm-border text-crm-fg rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
-                                            <datalist id="edit-companies-datalist">
-                                                <option value="LHIVER" />
-                                                <option value="AUTOTERRA" />
-                                                <option value="AKAR" />
-                                                <option value="ALWAYS SAS" />
-                                            </datalist>
-                                        </div>
-                                        <div className="flex flex-col gap-1.5">
-                                            <label className="text-xs font-medium text-crm-fg-muted uppercase tracking-wider">Porcentaje (%) *</label>
-                                            <input aria-label="Porcentaje real del inversor" type="number" name="investorPercentage" value={formData.investorPercentage ?? ''} onChange={handleChange} required={formData.isSharedInvestment && investmentChanged} min="0.01" max="100" step="0.01" placeholder="Porcentaje pendiente" className="bg-crm-bg border border-crm-border text-crm-fg rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
 
                             <div className="grid grid-cols-2 gap-4">
                                 <div className="flex flex-col gap-1.5">

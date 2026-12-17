@@ -69,6 +69,31 @@ try {
     await page.getByRole('button', { name: 'Guardar Cambios', exact: true }).click();
     assert.equal((await saved).status(), 200);
     assert.deepEqual(savedPayload, { notes: 'Solo se corrigió esta observación' });
+    await page.getByRole('heading', { name: 'Editar Vehículo', exact: true }).waitFor({ state: 'hidden' });
+
+    // Price and registered owner must be accessible as soon as the editor opens on a phone.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Editar precios y dueño', exact: true }).click();
+    const editor = page.getByRole('dialog', { name: 'Editar vehículo' });
+    for (const key of ['purchasePrice', 'price', 'ownerName', 'origin']) {
+        const box = await editor.locator('[name=' + key + ']').boundingBox();
+        assert.ok(box && box.x >= 0 && box.x + box.width <= 390 && box.y >= 0 && box.y + box.height < 755, key);
+    }
+    await editor.getByLabel('Dueño / Razón social').fill('Titular de prueba');
+    await editor.getByLabel('Valor de venta').fill('1.800.000');
+    await editor.getByLabel('Moneda del precio publicado').selectOption('ARS');
+    await editor.getByLabel('Valor de compra', { exact: true }).fill('1.100.000');
+    await editor.getByLabel('Moneda del costo de compra o toma').selectOption('ARS');
+    await editor.getByLabel('Motivo del cambio de compra').fill('Corrección verificada');
+    const updated = page.waitForResponse(res => res.url() === base + '/api/admin/cars/' + carId && res.request().method() === 'PATCH');
+    await editor.getByRole('button', { name: 'Guardar Cambios' }).click();
+    assert.equal((await updated).status(), 200);
+    assert.deepEqual(savedPayload, {
+        ownerName: 'Titular de prueba', price: 1800000, currency: 'ARS', purchasePrice: 1100000, purchaseCurrency: 'ARS',
+        purchasePriceChangeType: 'correccion_precio', purchasePriceJustification: 'Corrección verificada', purchasePriceExpenseConcept: ''
+    });
+    await page.getByText('Titular de prueba', { exact: true }).first().waitFor();
+    console.log('OK ficha móvil: valores de compra, venta y dueño sin modificar participación ni origen.');
     console.log('Formularios vehículo OK: alta exige moneda de costo explícita, no50% supuesto, acepta100%inversor; nota histórica no envía moneda/estado/costo/participación inventados.');
 } catch (error) {
     console.error('Page:', page?.url(), (await page?.locator('body').innerText().catch(() => '') || '').slice(0, 1800));

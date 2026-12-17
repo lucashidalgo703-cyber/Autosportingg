@@ -1,11 +1,11 @@
 "use client";
 import Link from 'next/link';
-import { ArrowLeft, Lock } from 'lucide-react';
+import { ArrowLeft, Lock, Edit } from 'lucide-react';
 import VehicleStatusBadge from './VehicleStatusBadge';
 import VehicleRotationAlert from './VehicleRotationAlert';
 import { crmReturnLabel, crmReturnPath } from '../../../utils/crmReturnNavigation';
 
-export default function VehicleDetailHeader({ vehicle, activeReservation, returnTo }) {
+export default function VehicleDetailHeader({ vehicle, onEdit, activeReservation, returnTo }) {
     const backHref = crmReturnPath(returnTo) || '/admin/stock';
     return (
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-crm-surface p-6 rounded-xl border border-crm-border">
@@ -42,6 +42,12 @@ export default function VehicleDetailHeader({ vehicle, activeReservation, return
                 )}
                 <div className="h-6 w-px bg-crm-surface-raised hidden md:block"></div>
                 <VehicleRotationAlert dias={vehicle.diasEnStock} />
+                {onEdit && (
+                    <button type="button" onClick={onEdit} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-crm-red px-4 py-2 text-sm font-semibold text-white hover:bg-crm-red-hover">
+                        <Edit size={16} aria-hidden="true" />
+                        Editar precios y dueño
+                    </button>
+                )}
             </div>
         </div>
     );

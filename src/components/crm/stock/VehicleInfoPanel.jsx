@@ -31,6 +31,10 @@ export default function VehicleInfoPanel({ vehicle, onEdit }) {
                     </span>
                 </div>
                 <div>
+                    <span className="block text-xs text-crm-fg-muted mb-1">Dueño / Razón social</span>
+                    <span className="text-sm text-white font-medium break-words">{vehicle._original?.ownerName || 'Sin registrar'}</span>
+                </div>
+                <div>
                     <span className="block text-xs text-crm-fg-muted mb-1">Origen</span>
                     <span className="text-sm text-white capitalize font-medium flex items-center gap-2">
                         {vehicle.origen}
