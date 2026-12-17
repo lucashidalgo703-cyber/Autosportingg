@@ -1,3 +1,4 @@
+import { monthlyBase, reserveForPeriod } from './fixedExpenseBudget.js';
 import { isDepositCollection, isGestoriaCollection, saleDepositSummary } from './collectionDestination.js';
 import { convertSaleAmount, roundMoney } from './saleCommercial.js';
 import { isExpenseAccount } from './expenseAccounts.js';
@@ -157,21 +158,20 @@ export function liquidityReview(accounts, rules, transactions, period) {
     return currencies.map(currency => {
         const funds = accounts.filter(a => isExpenseAccount(a, currency));
         const balance = sum(funds.map(a => a.balance));
-        let monthly = 0, outstanding = 0, overdue = 0;
+        let outstanding = 0, overdue = 0;
         for (const rule of rules) {
             const instances = rule.instances || [];
             const current = instances.find(i => i.period === period);
             const running = rule.isActive && (!rule.startPeriod || rule.startPeriod <= period);
-            if (running && rule.currency === currency) monthly += rule.amount;
             if (current ? current.status === 'pendiente' && (current.currency || rule.currency) === currency : running && rule.currency === currency) {
-                outstanding += current?.amount ?? rule.amount;
+                outstanding += current?.amount ?? monthlyBase(rule, period);
             }
             overdue += sum(instances.filter(i => i.period < period && i.status === 'pendiente' && (i.currency || rule.currency) === currency).map(i => i.amount));
         }
         const openExpenses = transactions.filter(t => t.type === 'Egreso' && t.currency === currency);
         const pending = sum(openExpenses.filter(t => t.status === 'pendiente' && !t.idempotencyKey?.startsWith('fixed-expense:')).map(t => t.amount));
         const unassigned = sum(openExpenses.filter(t => active(t) && t.accountAssignmentStatus === 'pending').map(t => t.amount));
-        const reserve = roundMoney(monthly * 2);
+        const reserve = reserveForPeriod(rules, period, currency);
         const margin = roundMoney(balance - Math.max(reserve, outstanding) - overdue - pending - unassigned);
         return { currency, balance, outstanding: roundMoney(outstanding), reserve, pending, overdue: roundMoney(overdue), unassigned, margin,
             ceiling: funds.length && reserve > 0 ? Math.max(0, margin) : null };

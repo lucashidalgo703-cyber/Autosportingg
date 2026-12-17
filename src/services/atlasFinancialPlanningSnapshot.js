@@ -1,3 +1,4 @@
+import { monthlyBase } from '../utils/fixedExpenseBudget.js';
 import { stockCurrency, stockOwnership, stockValuation, isActiveStock } from '../utils/inventoryStock.js';
 import { dateAt } from './financialPilotLiquidity.js';
 
@@ -114,8 +115,8 @@ export function buildAtlasPlanningSnapshot({ dashboard, installments = [], trans
             const existing = (rule.instances || []).find(item => item.period === period);
             const initial = rule.startPeriod || (rule.instances || []).map(item => item.period).sort()[0] || calendarDay(rule.createdAt)?.slice(0, 7);
             if (!existing && (rule.isActive === false || initial && period < initial)) continue;
-            const item = existing || { ...rule, period, status: 'pendiente', amount: rule.amount };
-            if (item.status === 'anulado') continue;
+            const item = existing || { ...rule, period, status: 'pendiente', amount: monthlyBase(rule, period) };
+            if (item.status === 'anulado' || (item.status === 'pagado' && item.paymentMode === 'historico')) continue;
             const currency = stockCurrency(item.currency || rule.currency), sourceId = 'fixed:' + idOf(rule) + ':' + period;
             const linked = byUncancelledTransaction.get(idOf(item.transactionId)) || [...byUncancelledTransaction.values()].find(tx => String(tx.notes || '').includes('[GASTO_FIJO:' + idOf(rule) + ':' + period + ']'));
             if (linked) representedTransactions.add(idOf(linked));

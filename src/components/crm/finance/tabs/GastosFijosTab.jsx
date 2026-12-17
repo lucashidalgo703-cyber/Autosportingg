@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import PriorFixedPaymentModal from './PriorFixedPaymentModal';
+import { announceFinancialChange, useFinancialRefresh } from '../../../../hooks/useFinancialRefresh';
 import {
     CalendarDays,
     ChevronLeft,
@@ -77,7 +79,10 @@ export default function GastosFijosTab({ accounts = [], onUpdated }) {
     const [confirmAnnulItem, setConfirmAnnulItem] = useState(null);
     const [confirmDeleteItem, setConfirmDeleteItem] = useState(null);
     const [submitting, setSubmitting] = useState(false);
+    const [priorItem, setPriorItem] = useState(null);
+    const [undoItem, setUndoItem] = useState(null);
 
+    const revision = useFinancialRefresh(!submitting && !priorItem && !undoItem && !payModalItem && !modifyMonthItem && !confirmAnnulItem && !confirmDeleteItem && !isCreateOpen);
     const [year, month] = useMemo(() => period.split('-').map(Number), [period]);
 
     const loadData = useCallback(async () => {
@@ -103,7 +108,7 @@ export default function GastosFijosTab({ accounts = [], onUpdated }) {
     useEffect(() => {
         loadData();
         return () => { requestId.current += 1; };
-    }, [loadData]);
+    }, [loadData, revision]);
 
     // Navegación de meses
     const handlePrevMonth = () => {
@@ -143,10 +148,12 @@ export default function GastosFijosTab({ accounts = [], onUpdated }) {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${token}`
                 },
-                body: JSON.stringify({ period, ...updates })
+                body: JSON.stringify({ period, expectedStatus: data.items.find(row => row.ruleId === ruleId)?.status,
+                    expectedAmount: data.items.find(row => row.ruleId === ruleId)?.amount, ...updates })
             });
             await parseResponseSafe(res);
             toast.success('Gasto fijo actualizado');
+            announceFinancialChange();
             await loadData();
             if (onUpdated) {
                 try { await onUpdated(); }
@@ -163,7 +170,7 @@ export default function GastosFijosTab({ accounts = [], onUpdated }) {
 
     // Marcar como pendiente
     const handleMarkPending = async (item) => {
-        await handleUpdateMonth(item.ruleId, { status: 'pendiente' });
+        if (await handleUpdateMonth(item.ruleId, { status: 'pendiente', expectedPaymentMode: item.paymentMode || 'nuevo' })) setUndoItem(null);
     };
 
     // Anular gasto del mes
@@ -189,6 +196,7 @@ export default function GastosFijosTab({ accounts = [], onUpdated }) {
             });
             await parseResponseSafe(res);
             toast.success('Gasto fijo desactivado');
+            announceFinancialChange();
             setConfirmDeleteItem(null);
             await loadData();
         } catch (err) {
@@ -355,9 +363,20 @@ export default function GastosFijosTab({ accounts = [], onUpdated }) {
                 </div>
             </div>
 
+            {dataReady && <div className="rounded-xl border border-crm-border bg-crm-surface px-4 py-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <strong className="text-white">Reserva de dos meses</strong>
+                    <div className="flex flex-wrap gap-4 font-mono font-bold text-white">
+                        <span>{formatMoney(data.summary.ars.reserve)}</span>
+                        {data.summary.usd.reserve > 0 && <span>{formatMoney(data.summary.usd.reserve, 'USD')}</span>}
+                    </div>
+                </div>
+                <p className="mt-1 text-xs text-crm-fg-muted">Dos veces el importe mensual recurrente vigente en {MONTH_NAMES[month - 1]}. Los pagos y ajustes de un solo mes no cambian la reserva.</p>
+            </div>}
+
             {/* Barra de Filtros y Búsqueda */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+                <div className="flex flex-wrap items-center gap-1.5 pb-1 sm:pb-0">
                     {[
                         { id: 'todos', label: 'Todos', count: (data.summary?.counts?.total || 0) + (data.summary?.counts?.annulled || 0) },
                         { id: 'pendiente', label: 'Pendientes', count: data.summary?.counts?.pending },
@@ -430,8 +449,8 @@ export default function GastosFijosTab({ accounts = [], onUpdated }) {
                     </div>
                 ) : (
                     <div className="overflow-x-auto custom-scrollbar">
-                        <table className="w-full text-left border-collapse whitespace-nowrap text-xs">
-                            <thead className="bg-crm-surface-raised/80 border-b border-crm-border text-[10px] font-black uppercase tracking-wider text-crm-fg-muted select-none">
+                        <table className="block md:table w-full text-left border-collapse md:whitespace-nowrap text-xs">
+                            <thead className="hidden md:table-header-group bg-crm-surface-raised/80 border-b border-crm-border text-[10px] font-black uppercase tracking-wider text-crm-fg-muted select-none">
                                 <tr>
                                     <th className="py-3 px-4">Día / Vencimiento</th>
                                     <th className="py-3 px-4">Concepto / Rubro</th>
@@ -441,14 +460,14 @@ export default function GastosFijosTab({ accounts = [], onUpdated }) {
                                     <th className="py-3 px-4 text-right">Acciones</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-crm-border">
+                            <tbody className="block md:table-row-group divide-y divide-crm-border">
                                 {filteredItems.map(item => {
                                     const isPaid = item.status === 'pagado';
                                     const isAnnulled = item.status === 'anulado';
                                     const isPending = item.status === 'pendiente';
 
                                     return (
-                                        <tr key={item.instanceId || item.ruleId} className={`hover:bg-crm-surface-raised/50 transition-colors ${isAnnulled ? 'opacity-50' : ''}`}>
+                                        <tr key={item.instanceId || item.ruleId} className={`grid grid-cols-2 items-center py-2 md:py-0 md:table-row max-md:[&>td]:py-1.5 max-md:[&>td]:px-3 hover:bg-crm-surface-raised/50 transition-colors ${isAnnulled ? 'opacity-50' : ''}`}>
                                             {/* Día de vencimiento */}
                                             <td className="py-3 px-4">
                                                 <div className="flex items-center gap-2">
@@ -462,12 +481,12 @@ export default function GastosFijosTab({ accounts = [], onUpdated }) {
                                             </td>
 
                                             {/* Concepto y Categoría */}
-                                            <td className="py-3 px-4">
+                                            <td className="col-span-2 row-start-1 min-w-0 break-words py-3 px-4">
                                                 <div className="flex flex-col">
                                                     <span className={`font-bold text-sm ${isAnnulled ? 'line-through text-neutral-400' : 'text-white'}`}>
                                                         {item.name}
                                                     </span>
-                                                    <div className="flex items-center gap-2 mt-0.5">
+                                                    <div className="flex flex-wrap items-center gap-2 mt-0.5">
                                                         <span className="text-[10px] text-crm-fg-muted font-medium bg-crm-surface-raised px-1.5 py-0.2 rounded border border-crm-border">
                                                             {item.category}
                                                         </span>
@@ -482,7 +501,7 @@ export default function GastosFijosTab({ accounts = [], onUpdated }) {
 
                                             {/* Monto pactado */}
                                             <td className="py-3 px-4">
-                                                <div className="flex items-center gap-1.5">
+                                                <div className="flex flex-wrap items-center gap-1.5">
                                                     <span className={`font-mono font-bold text-sm ${isAnnulled ? 'text-neutral-500' : 'text-white'}`}>
                                                         {formatMoney(item.amount, item.currency)}
                                                     </span>
@@ -512,10 +531,12 @@ export default function GastosFijosTab({ accounts = [], onUpdated }) {
                                                 {isPaid ? (
                                                     <div className="flex flex-col text-[11px]">
                                                         <span className="font-semibold text-emerald-400">
-                                                            {item.paidAt ? new Date(item.paidAt).toLocaleDateString('es-AR') : 'Saldado'}
+                                                            {item.paidAt ? new Date(item.paidAt).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' }) : 'Sin fecha informada'}
                                                         </span>
                                                         <span className="text-crm-fg-subtle text-[10px]">
-                                                            {item.paymentMethod || 'Efectivo'}
+                                                            {item.paymentMode === 'historico' ? 'Ya pagado · Sin débito' :
+                                                            item.paymentMode === 'vinculado' ? 'Vinculado · ' + item.transactionId?.slice(-8) : item.paymentMethod || 'Pago registrado'}
+                                                        {item.paymentReference && <span className="block max-w-48 whitespace-normal break-words">{item.paymentReference}</span>}
                                                         </span>
                                                     </div>
                                                 ) : (
@@ -524,16 +545,22 @@ export default function GastosFijosTab({ accounts = [], onUpdated }) {
                                             </td>
 
                                             {/* Acciones */}
-                                            <td className="py-3 px-4 text-right">
-                                                {canWrite && <div className="flex items-center justify-end gap-1.5" inert={submitting || undefined}>
+                                            <td className="col-span-2 py-3 px-4 text-right">
+                                                {canWrite && <div className="flex flex-wrap items-center justify-start md:justify-end gap-1.5 max-md:[&>button]:min-h-10" inert={submitting || undefined}>
+                                                    {isPending && (
+                                                        <button type="button" disabled={item.amount <= 0} onClick={() => setPriorItem(item)}
+                                                            className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-bold text-emerald-300 disabled:opacity-50">
+                                                            Ya pagado
+                                                        </button>
+                                                    )}
                                                     {isPending && (
                                                         <button
                                                             type="button"
                                                             onClick={() => setPayModalItem(item)}
                                                             className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] transition shadow-sm cursor-pointer"
-                                                            title="Pagar gasto fijo"
+                                                            title="Registrar nuevo pago con débito"
                                                         >
-                                                            Pagar
+                                                            Pagar ahora
                                                         </button>
                                                     )}
                                                     <button
@@ -558,11 +585,11 @@ export default function GastosFijosTab({ accounts = [], onUpdated }) {
                                                     {isPaid && (
                                                         <button
                                                             type="button"
-                                                            onClick={() => handleMarkPending(item)}
+                                                            onClick={() => setUndoItem(item)}
                                                             className="px-2.5 py-1 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 font-semibold text-[11px] transition cursor-pointer"
-                                                            title="Revertir y marcar como pendiente"
+                                                            title={item.paymentMode === 'nuevo' ? 'Revertir el pago en caja' : 'Restaurar sin mover caja'}
                                                         >
-                                                            Volver a pendiente
+                                                            {item.paymentMode === 'vinculado' ? 'Desvincular' : item.paymentMode === 'historico' ? 'Deshacer reconocimiento' : 'Volver a pendiente'}
                                                         </button>
                                                     )}
 
@@ -621,6 +648,16 @@ export default function GastosFijosTab({ accounts = [], onUpdated }) {
                 />
             )}
 
+            {priorItem && <PriorFixedPaymentModal item={priorItem} period={period} busy={submitting}
+                onClose={() => setPriorItem(null)} onConfirm={async values => {
+                    if (await handleUpdateMonth(priorItem.ruleId, { status: 'pagado', ...values })) setPriorItem(null);
+                }} />}
+            {undoItem && <ConfirmModal isOpen onClose={() => setUndoItem(null)} onConfirm={() => handleMarkPending(undoItem)}
+                title={undoItem.paymentMode === 'nuevo' ? 'Revertir pago en caja' : 'Volver a pendiente sin mover caja'}
+                message={undoItem.paymentMode === 'nuevo'
+                    ? 'Se anulará el egreso y se devolverán ' + formatMoney(undoItem.amount, undoItem.currency) + ' a la cuenta del pago.'
+                    : 'El gasto volverá a pendientes. Se conservarán los movimientos y saldos de caja.'}
+                confirmText={undoItem.paymentMode === 'nuevo' ? 'Revertir pago' : 'Volver a pendiente'} />}
             {/* Modal: Pagar Gasto Fijo */}
             {payModalItem && (
                 <PayFixedExpenseModal
@@ -631,6 +668,7 @@ export default function GastosFijosTab({ accounts = [], onUpdated }) {
                     onConfirm={async (payData) => {
                         const saved = await handleUpdateMonth(payModalItem.ruleId, {
                             status: 'pagado',
+                        paymentMode: 'nuevo',
                             paidAt: payData.paidAt,
                             paymentMethod: payData.paymentMethod,
                             accountId: payData.accountId,
@@ -710,6 +748,7 @@ function CreateFixedExpenseModal({ isOpen, onClose, accounts = [], onCreated, pe
             });
             await parseResponseSafe(res);
             toast.success('Gasto fijo creado con éxito');
+            announceFinancialChange();
             onClose();
             await onCreated();
         } catch (err) {
@@ -880,6 +919,8 @@ function ModifyMonthExpenseModal({ isOpen, onClose, item, period, onSave }) {
     const [amount, setAmount] = useState(item?.amount ?? '');
     const [notes, setNotes] = useState(item?.notes || '');
     const [submitting, setSubmitting] = useState(false);
+    const [persistent, setPersistent] = useState(false);
+    const [base, setBase] = useState(item.baseAmount);
 
     if (!isOpen || !item) return null;
     const nameChanged = name.trim() !== item.name;
@@ -893,6 +934,12 @@ function ModifyMonthExpenseModal({ isOpen, onClose, item, period, onSave }) {
         const updates = {};
         if (nameChanged) Object.assign(updates, { name: name.trim(), applyNameToFuture });
         if (canEditAmount && Number(amount) !== Number(item.amount)) updates.amount = Number(amount);
+        if (persistent) {
+            const recurring = Number(canEditAmount ? amount : base);
+            if (!(recurring > 0)) return toast.error('El importe mensual debe ser positivo.');
+            updates.recurringAmount = recurring;
+            if (canEditAmount) updates.amount = recurring;
+        }
         if (notes !== (item.notes || '')) updates.notes = notes;
         if (!Object.keys(updates).length) return onClose();
         setSubmitting(true);
@@ -972,6 +1019,22 @@ function ModifyMonthExpenseModal({ isOpen, onClose, item, period, onSave }) {
                         {!canEditAmount && <p className="mt-1 text-[11px] text-crm-fg-subtle">Podés corregir el nombre y las notas conservando el importe y el estado.</p>}
                     </div>
 
+                        {item.isActive && item.status !== 'anulado' && (
+                            <div className="rounded-xl border border-crm-border bg-crm-bg p-3 space-y-2">
+                                <label className="flex items-center gap-2 text-white">
+                                    <input type="checkbox" checked={persistent} className="h-4 w-4 shrink-0" onChange={event => setPersistent(event.target.checked)} />
+                                    Actualizar el importe mensual y la reserva
+                                </label>
+                                {persistent && !canEditAmount && <label className="block">Nuevo importe mensual ({item.currency})
+                                    <input type="number" required min="0.01" step="0.01" value={base} onChange={e => setBase(e.target.value)}
+                                        className="mt-1 w-full rounded-lg bg-crm-surface border border-crm-border p-2 text-base text-white" />
+                                </label>}
+                                <p className="text-xs text-crm-fg-muted">{persistent ?
+                                    'Desde ' + period + ' se actualizarán la reserva y los próximos meses. Se conservan los pagos y ajustes individuales.'
+                                    : 'Base mensual de la reserva: ' + item.currency + ' ' + item.baseAmount.toLocaleString('es-AR') + '. Se conserva al modificar solo este mes.'}</p>
+                            </div>
+                        )}
+
                     <div>
                         <label className="block text-[11px] font-bold text-crm-fg-muted uppercase tracking-wider mb-1">
                             Motivo del ajuste / Nota
@@ -1047,7 +1110,7 @@ function PayFixedExpenseModal({ isOpen, onClose, item, accounts = [], onConfirm 
                             <CheckCircle2 size={16} />
                         </div>
                         <div>
-                            <h3 className="text-base font-black text-white">Saldar Gasto Fijo</h3>
+                            <h3 className="text-base font-black text-white">Registrar nuevo pago</h3>
                             <p className="text-[11px] text-crm-fg-subtle">{item.name}</p>
                         </div>
                     </div>
@@ -1057,6 +1120,7 @@ function PayFixedExpenseModal({ isOpen, onClose, item, accounts = [], onConfirm 
                 </div>
 
                 <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+                        <p className="rounded-lg bg-amber-500/10 p-3 text-xs text-amber-300">Se descontará el importe de la cuenta elegida. Si ya lo pagaste, cancelá y usá «Ya pagado».</p>
                     <div className="p-3 rounded-xl bg-crm-bg border border-crm-border flex justify-between items-center">
                         <span className="text-xs text-crm-fg-muted font-bold">Monto a abonar:</span>
                         <span className="text-base font-black text-emerald-400 font-mono">

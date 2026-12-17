@@ -14,6 +14,10 @@ const monthlyInstanceSchema = new mongoose.Schema({
     dueDay: { type: Number, min: 1, max: 31 },
     dueDate: { type: Date },
     paidAt: { type: Date },
+    paymentMode: { type: String, enum: ['nuevo', 'historico', 'vinculado'] },
+    paymentReference: String,
+    recognizedBy: String,
+    recognizedAt: Date,
     paidAmount: { type: Number, default: 0 },
     paymentMethod: { type: String, default: 'efectivo' },
     accountId: { type: mongoose.Schema.Types.ObjectId, ref: 'Account' },
@@ -33,6 +37,7 @@ const fixedExpenseSchema = new mongoose.Schema({
     isActive: { type: Boolean, default: true },
     startPeriod: { type: String },
     instances: [monthlyInstanceSchema],
+    amountHistory: [{ _id: false, period: String, amount: Number }],
     createdBy: { type: String },
     updatedBy: { type: String }
 }, { timestamps: true });

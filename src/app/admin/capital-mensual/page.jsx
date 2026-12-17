@@ -1,4 +1,5 @@
 "use client";
+import { useFinancialRefresh } from '../../../hooks/useFinancialRefresh';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, CalendarRange, ChevronDown, Landmark, Loader2, RefreshCw, Save, TrendingDown, TrendingUp } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
@@ -105,6 +106,7 @@ function CapitalHistory({ canWrite }) {
     const [recoveryOpen, setRecoveryOpen] = useState(false), [recoveryFrom, setRecoveryFrom] = useState('2026-05'), [recoveryTo, setRecoveryTo] = useState(period);
     const [recoveryPlan, setRecoveryPlan] = useState(null), [recoveryLoading, setRecoveryLoading] = useState(false), [recovering, setRecovering] = useState(false), [recoveryError, setRecoveryError] = useState('');
     const busy = useRef(false), captureKey = useRef(null), recoveryController = useRef(null);
+    const revision = useFinancialRefresh(!capturing && !recoveryOpen && !captureOpen);
     useEffect(() => () => recoveryController.current?.abort(), []);
     const validRange = /^\d{4}-(0[1-9]|1[0-2])$/.test(from) && /^\d{4}-(0[1-9]|1[0-2])$/.test(to) && from <= to && to <= period && from >= shiftCapitalPeriod(to, -59);
     useEffect(() => {
@@ -114,7 +116,7 @@ function CapitalHistory({ canWrite }) {
         request('?' + new URLSearchParams({ from, to }), { signal: controller.signal }).then(result => { if (active) setData(result); })
             .catch(cause => { if (active && cause.name !== 'AbortError') setError(cause.message); }).finally(() => { if (active) setLoading(false); });
         return () => { active = false; controller.abort(); };
-    }, [from, to, generation, validRange]);
+    }, [from, to, generation, validRange, revision]);
     const rows = useMemo(() => validRange ? capitalRows(data, from, to) : [], [data, from, to, validRange]);
     const rowsByPeriod = useMemo(() => new Map(rows.map(row => [row.period, row])), [rows]);
     const available = rows.filter(row => row.status !== 'missing');

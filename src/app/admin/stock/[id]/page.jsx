@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useAuth } from '../../../../context/AuthContext';
 import { hasPermission, PERMISSIONS } from '../../../../utils/adminPermissions';
 import { ArrowLeft } from 'lucide-react';
+import { announceFinancialChange } from '../../../../hooks/useFinancialRefresh';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
 
@@ -141,6 +142,7 @@ export default function VehicleDetailPage() {
             throw new Error(errData.message || 'Error al actualizar');
         }
 
+        announceFinancialChange();
         await fetchCar(); // Refrescar los datos localmente
         if (typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('vehicle-updated', { detail: { carId: params.id } }));

@@ -1,4 +1,5 @@
 "use client";
+import { useFinancialRefresh } from '../../../hooks/useFinancialRefresh';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
@@ -71,9 +72,15 @@ export default function RentabilidadPage() {
     const [selectedVehicle, setSelectedVehicle] = useState(null);
     const [comparedVehicles, setComparedVehicles] = useState([]);
 
+    const revision = useFinancialRefresh(isAuthorized);
+    const requestId = React.useRef(0);
+    const [expenseBudget, setExpenseBudget] = useState(null);
+    const monthlyPeriod = startDate && endDate && startDate.slice(0, 7) === endDate.slice(0, 7) ? startDate.slice(0, 7) : '';
+
     // Cargar datos desde la API oficial de rentabilidad
     const fetchData = useCallback(async () => {
         if (!token || !isAuthorized) return;
+        const request = ++requestId.current;
         setLoading(true);
         try {
             const params = new URLSearchParams();
@@ -86,16 +93,21 @@ export default function RentabilidadPage() {
             if (referenceRate) params.set('exchangeRate', referenceRate);
 
             const res = await fetch(`/api/admin/profitability?${params.toString()}`, {
-                headers: { Authorization: `Bearer ${token}` }
+                cache: 'no-store', headers: { Authorization: `Bearer ${token}` }
             });
             const result = await res.json();
             if (!res.ok) throw new Error(result.message || 'Error cargando rentabilidad');
+            if (request !== requestId.current) return;
             setData(result);
+            const latest = new Map([...result.soldVehicles, ...result.stockVehicles].map(item => [item.carId, item]));
+            setSelectedVehicle(previous => previous ? latest.get(previous.carId) || null : null);
+            setComparedVehicles(previous => previous.map(item => latest.get(item.carId)).filter(Boolean));
         } catch (error) {
+            if (request !== requestId.current) return;
             console.error('Error cargando rentabilidad:', error);
             toast.error(error.message || 'Error al obtener rentabilidad');
         } finally {
-            setLoading(false);
+            if (request === requestId.current) setLoading(false);
         }
     }, [token, isAuthorized, periodPreset, startDate, endDate, search, statusFilter, participationFilter, deliveryFilter, referenceRate]);
 
@@ -103,7 +115,18 @@ export default function RentabilidadPage() {
         if (isAuthorized) {
             fetchData();
         }
-    }, [fetchData, isAuthorized]);
+    }, [fetchData, isAuthorized, revision]);
+
+    useEffect(() => {
+        if (!token || user?.role !== 'owner') return;
+        const controller = new AbortController();
+        const url = '/api/admin/finance/fixed-expenses?view=summary' + (monthlyPeriod ? '&period=' + monthlyPeriod : '');
+        fetch(url, { cache: 'no-store', signal: controller.signal, headers: { Authorization: 'Bearer ' + token } })
+            .then(response => response.ok ? response.json() : null)
+            .then(result => { if (!controller.signal.aborted) setExpenseBudget(result); })
+            .catch(() => { if (!controller.signal.aborted) setExpenseBudget(null); });
+        return () => controller.abort();
+    }, [monthlyPeriod, token, user?.role, revision]);
 
     // Opciones dinámicas de meses (últimos 18 meses)
     const monthOptions = useMemo(() => {
@@ -404,6 +427,19 @@ export default function RentabilidadPage() {
                 </div>
             </div>
 
+            {user?.role === 'owner' && expenseBudget?.summary && (!monthlyPeriod || expenseBudget.period === monthlyPeriod) && (
+                <section className="space-y-3 rounded-2xl border border-crm-border bg-crm-surface p-4">
+                    <h2 className="font-bold text-white">Gastos fijos de la agencia · {expenseBudget.period} {monthlyPeriod ? '' : '(mes actual)'}</h2>
+                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                        {[['total', 'Presupuestado'], ['paid', 'Pagado'], ['pending', 'Pendiente'], ['reserve', 'Reserva de dos meses']].map(([key, label]) => (
+                            <div key={key} className="text-xs text-crm-fg-muted">{label}
+                                <strong className="block break-words text-sm text-white sm:text-base">{currencyView} {Number(expenseBudget.summary[currencyView.toLowerCase()][key]).toLocaleString('es-AR')}</strong>
+                            </div>
+                        ))}
+                    </div>
+                    <p className="text-xs text-crm-fg-muted">El margen por vehículo se muestra antes de gastos fijos. La reserva es una previsión y no descuenta dinero de caja.</p>
+                </section>
+            )}
             {/* RESUMEN EJECUTIVO (Cards Principales) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 

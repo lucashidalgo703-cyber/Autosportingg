@@ -13,6 +13,7 @@
 //  6. Separa ganancia económica devengada de efectivo cobrado / cuotas por cobrar.
 //  7. No suma monedas distintas: los totales se informan en ARS y USD por separado.
 
+import { stockOwnership, stockValuation } from '../utils/inventoryStock.js';
 import Car from '../models/Car.js';
 import Sale from '../models/Sale.js';
 import Transaction from '../models/Transaction.js';
@@ -142,20 +143,10 @@ async function loadSaleCashMetrics(sale) {
  * Resuelve la participación de socios / copropietarios de un vehículo.
  */
 function resolvePartnerParticipation(car) {
-    let hasPartner = false;
-    let partnerName = 'Socio';
-    let partnerPercentage = 0;
-
-    if (car?.investor?.percentage > 0) {
-        hasPartner = true;
-        partnerName = car.investor.name || 'Inversionista';
-        partnerPercentage = Math.min(100, Math.max(0, num(car.investor.percentage)));
-    } else if (car?.jointOwnership?.hasPartner && num(car.jointOwnership.partnerPercentage) > 0) {
-        hasPartner = true;
-        partnerName = car.jointOwnership.partnerName || 'Socio';
-        partnerPercentage = Math.min(100, Math.max(0, num(car.jointOwnership.partnerPercentage)));
-    }
-
+    const ownership = stockOwnership(car || {});
+    const partnerPercentage = ownership.investorPct || 0;
+    const hasPartner = partnerPercentage > 0;
+    const partnerName = ownership.investorName || 'Socio';
     const agencyPercentage = roundMoney(100 - partnerPercentage);
 
     return {
@@ -556,12 +547,14 @@ async function processStockVehicle(car, referenceExchangeRate = null) {
     }
 
     const totalEconomicCost = hasCost ? roundMoney(rawCost + vehicleExpensesTotal) : null;
-    const agencyCapitalInvested = totalEconomicCost !== null
-        ? roundMoney(totalEconomicCost * (participation.agencyPercentage / 100))
-        : null;
+    // Use the same recorded contributions and expense payer as Capital when comparable.
+    const valuation = stockValuation(car);
+    const sameBasis = valuation.costComplete && !valuation.excludedFromCapital &&
+        valuation.purchaseCurrency === rawCostCurrency && valuation.cost[rawCostCurrency] === totalEconomicCost;
+    const agencyCapitalInvested = totalEconomicCost === null ? null
+        : sameBasis ? valuation.ownCost[rawCostCurrency] : roundMoney(totalEconomicCost * participation.agencyPercentage / 100);
     const partnerCapitalInvested = totalEconomicCost !== null && participation.hasPartner
-        ? roundMoney(totalEconomicCost * (participation.partnerPercentage / 100))
-        : 0;
+        ? roundMoney(totalEconomicCost - agencyCapitalInvested) : 0;
 
     const listPrice = num(car.price) || 0;
     const isSameCurrency = hasCost && listCurrency === rawCostCurrency;

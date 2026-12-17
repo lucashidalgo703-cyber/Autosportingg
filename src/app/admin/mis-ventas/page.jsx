@@ -1,4 +1,5 @@
 "use client";
+import { useFinancialRefresh } from '../../../hooks/useFinancialRefresh';
 import toast from 'react-hot-toast';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Plus, ShieldAlert } from 'lucide-react';
@@ -85,6 +86,7 @@ export default function MisVentasPage() {
     // Keep filters and the open detail intact. A foreground reload cancels
     // any outstanding background read before it can overwrite newer data.
     const autoReview = user?.role === 'owner' && !!review && !loading;
+    const revision = useFinancialRefresh(autoReview);
     useEffect(() => {
         if (!autoReview) return;
         let pending;
@@ -106,17 +108,15 @@ export default function MisVentasPage() {
                 pending = null;
             }
         };
-        const timer = window.setInterval(refresh, 60000);
-        document.addEventListener('visibilitychange', refresh);
+        if (revision) refresh();
         window.addEventListener('focus', refresh);
         return () => {
-            window.clearInterval(timer);
-            document.removeEventListener('visibilitychange', refresh);
+
             window.removeEventListener('focus', refresh);
             pending?.abort();
             pending = null;
         };
-    }, [user?.id, autoReview]);
+    }, [user?.id, autoReview, revision]);
 
     const getIsOverdue = (reservation) => {
         if (!reservation.expiresAt) return false;

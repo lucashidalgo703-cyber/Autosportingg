@@ -1,4 +1,5 @@
 "use client";
+import { useFinancialRefresh } from '../../../hooks/useFinancialRefresh';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { Download, FileText, Plus, ExternalLink } from 'lucide-react';
@@ -204,7 +205,7 @@ function StockInventoryPage() {
         setPageNumber(1);
     }, [debouncedSearch, filterStatus, brandFilter, stockTab, mlFilter, catalogFilter, ownershipFilter]);
 
-    // Ejecuta la consulta únicamente cuando cambie la página o los filtros debounced
+    const revision = useFinancialRefresh();
     useEffect(() => {
         if (stockTab === 'negotiation' || stockTab === 'checklist') return;
         refresh({
@@ -218,7 +219,7 @@ function StockInventoryPage() {
             catalog: catalogFilter,
             ownership: ownershipFilter
         });
-    }, [pageNumber, debouncedSearch, filterStatus, brandFilter, stockTab, mlFilter, catalogFilter, ownershipFilter, refresh]);
+    }, [pageNumber, debouncedSearch, filterStatus, brandFilter, stockTab, mlFilter, catalogFilter, ownershipFilter, refresh, revision]);
     useEffect(() => {
         if (stockTab === 'negotiation' && !canNegotiate) setStockTab('stock');
     }, [stockTab, canNegotiate]);

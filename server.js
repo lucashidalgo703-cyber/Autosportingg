@@ -144,10 +144,12 @@ import { createIssueReportRouter } from './src/routes/issueReportRoutes.js';
 import { getIssueReportNotifications } from './src/services/issueReportNotificationService.js';
 import { preserveRecordedCarFields } from './src/utils/preserveRecordedCarFields.js';
 import { isAvailableStock, stockCurrency } from './src/utils/inventoryStock.js';
+import { revisedPurchaseAllocation } from './src/utils/stockPurchaseRevision.js';
+import { listFixedExpenseMatches } from './src/services/fixedExpenseMatch.js';
 import { isManagedLinkedExpense, mutateLinkedExpense, annulLinkedExpenseBatch } from './src/services/linkedExpenseMutationService.js';
 
 const app = express();
-const isFixedExpenseMovement = transaction => String(transaction.idempotencyKey || '').startsWith('fixed-expense:')
+const isFixedExpenseMovement = transaction => Boolean(transaction.fixedExpenseLink) || String(transaction.idempotencyKey || '').startsWith('fixed-expense:')
     || String(transaction.notes || '').includes('[GASTO_FIJO:');
 const fixedExpenseMutationMessage = 'Este movimiento corresponde a un gasto fijo. Cambiá su estado desde Finanzas > Gastos Fijos para conservar el historial y los saldos.';
 const PORT = process.env.PORT || 3001;
@@ -2549,6 +2551,18 @@ app.patch('/api/admin/cars/:id', authenticateToken, requirePermission(PERMISSION
         const nextPurchaseCurrency = otherUpdates.purchaseCurrency || oldPurchaseCurrency;
 
         const purchasePriceChanged = incomingPurchasePriceProvided && Math.abs(nextPurchasePrice - oldPurchasePrice) > 0.001;
+        const correctingCost = purchasePriceChanged && String(purchasePriceChangeType || '').trim() === 'correccion_precio';
+        if (typeof otherUpdates.investor === 'string') otherUpdates.investor = JSON.parse(otherUpdates.investor);
+        if (correctingCost || otherUpdates.investor !== undefined || otherUpdates.purchaseCurrency !== undefined) {
+            const revision = { ...otherUpdates };
+            if (!correctingCost) delete revision.purchasePrice;
+            else revision.purchasePrice = nextPurchasePrice;
+            Object.assign(otherUpdates, revisedPurchaseAllocation(rawCar, revision));
+            if (otherUpdates.investor !== undefined) {
+                newAuditLogs.push({ action: 'EDICION', field: 'investor', oldValue: rawCar.investor,
+                    newValue: otherUpdates.investor, details: 'Participación del inversor actualizada sin movimiento de caja.', user, source: 'CRM_V2' });
+            }
+        }
 
         if (purchasePriceChanged) {
             const cleanJustification = String(purchasePriceJustification || '').trim();
@@ -2657,26 +2671,6 @@ app.patch('/api/admin/cars/:id', authenticateToken, requirePermission(PERMISSION
                             await saleDoc.save();
                         }
                     }
-                }
-                if (car.purchasePaymentState) {
-                    const paid = (car.purchasePaymentState.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0) || Number(car.purchasePaymentState.amountPaid) || 0;
-                    car.purchasePaymentState.totalCost = nextPurchasePrice;
-                    const isShared = Boolean(car.purchasePaymentState.isSharedInvestment || (car.investor && Number(car.investor.percentage) > 0));
-                    const invPct = isShared ? Number(car.purchasePaymentState.partnerPercentage || car.investor?.percentage || 50) : 0;
-                    const agencyCost = isShared ? Math.round(nextPurchasePrice * ((100 - invPct) / 100)) : nextPurchasePrice;
-                    car.purchasePaymentState.agencyCost = agencyCost;
-                    car.purchasePaymentState.partnerContribution = nextPurchasePrice - agencyCost;
-                    if (car.purchasePaymentState.status !== 'conciliacion_pendiente') {
-                        car.purchasePaymentState.pendingDebt = Math.max(0, agencyCost - paid);
-                        if (car.purchasePaymentState.pendingDebt === 0 && paid > 0) {
-                            car.purchasePaymentState.status = 'pagado';
-                        } else if (paid > 0) {
-                            car.purchasePaymentState.status = 'parcial';
-                        } else {
-                            car.purchasePaymentState.status = 'pendiente';
-                        }
-                    }
-                    car.markModified('purchasePaymentState');
                 }
 
                 newAuditLogs.push({
@@ -7569,7 +7563,7 @@ app.post('/api/admin/transactions/bulk-annul', authenticateToken, requirePermiss
             return res.status(400).json({ message: 'No se proporcionaron IDs' });
         }
 
-        const selectedTransactions = await Transaction.find({ _id: { $in: ids }, module: 'crm_v2' }).select('idempotencyKey notes');
+        const selectedTransactions = await Transaction.find({ _id: { $in: ids }, module: 'crm_v2' }).select('idempotencyKey notes fixedExpenseLink');
         if (selectedTransactions.some(isFixedExpenseMovement)) return res.status(409).json({ message: fixedExpenseMutationMessage });
 
         try {
@@ -14341,8 +14335,9 @@ app.post('/api/admin/finance/recurrences/generate-month', authenticateToken, req
 app.get('/api/admin/finance/fixed-expenses', authenticateToken, requirePermission(PERMISSIONS.FINANZAS_READ), async (req, res) => {
     try {
         await connectDB();
-        const data = await getFixedExpensesForPeriod(req.query.period);
-        res.json({ ok: true, ...data });
+        const readOnly = req.query.view === 'summary';
+        const data = await getFixedExpensesForPeriod(req.query.period, { readOnly });
+        res.set('Cache-Control', 'no-store').json({ ok: true, ...(readOnly ? { period: data.period, summary: data.summary } : data) });
     } catch (error) {
         console.error('GET /api/admin/finance/fixed-expenses error:', error);
         res.status(error.status || 500).json({ ok: false, message: error.message });
@@ -14357,6 +14352,16 @@ app.post('/api/admin/finance/fixed-expenses', authenticateToken, requirePermissi
         res.status(201).json({ ok: true, expense });
     } catch (error) {
         console.error('POST /api/admin/finance/fixed-expenses error:', error);
+        res.status(400).json({ ok: false, message: error.message });
+    }
+});
+
+app.get('/api/admin/finance/fixed-expenses/:id/matches', authenticateToken, requirePermission(PERMISSIONS.FINANZAS_WRITE), async (req, res) => {
+    try {
+        await connectDB();
+        const items = await listFixedExpenseMatches(req.params.id, req.query.period);
+        res.set('Cache-Control', 'no-store').json({ ok: true, items });
+    } catch (error) {
         res.status(400).json({ ok: false, message: error.message });
     }
 });

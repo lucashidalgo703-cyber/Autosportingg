@@ -1,3 +1,5 @@
+import { monthlyBase, setMonthlyBase, reserveForPeriod } from '../utils/fixedExpenseBudget.js';
+import { linkPriorExpense, unlinkPriorExpense } from './fixedExpenseMatch.js';
 import mongoose from 'mongoose';
 import FixedExpense from '../models/FixedExpense.js';
 import Account from '../models/Account.js';
@@ -61,7 +63,7 @@ function newInstance(rule, period) {
     const day = Math.min(rule.dueDay, new Date(Date.UTC(year, month, 0)).getUTCDate());
     return {
         period, name: rule.name, category: rule.category, currency: rule.currency,
-        amount: rule.amount, status: 'pendiente', dueDay: day,
+        amount: monthlyBase(rule, period), status: 'pendiente', dueDay: day,
         dueDate: new Date(Date.UTC(year, month - 1, day, 15)),
         paidAmount: 0, isModified: false, notes: rule.notes || ''
     };
@@ -85,7 +87,7 @@ async function inTransaction(work) {
     } finally { await session.endSession(); }
 }
 
-export async function getFixedExpensesForPeriod(periodStr) {
+export async function getFixedExpensesForPeriod(periodStr, { readOnly = false } = {}) {
     const period = validPeriod(periodStr);
     // Disabled rules remain visible in every month already recorded.
     const rules = await FixedExpense.find({ $or: [{ isActive: true }, { 'instances.period': period }] })
@@ -98,7 +100,8 @@ export async function getFixedExpensesForPeriod(periodStr) {
     for (let rule of rules) {
         let instance = rule.instances.find(item => item.period === period);
         let wasAutoLoaded = false;
-        if (!instance && rule.isActive && period >= startPeriodOf(rule)) {
+        if (!instance && readOnly && rule.isActive && period >= startPeriodOf(rule)) instance = newInstance(rule, period);
+        if (!instance && !readOnly && rule.isActive && period >= startPeriodOf(rule)) {
             // Conditional push prevents concurrent page loads creating duplicates.
             const updated = await FixedExpense.findOneAndUpdate({
                 _id: rule._id, isActive: true, 'instances.period': { $ne: period }
@@ -120,13 +123,19 @@ export async function getFixedExpensesForPeriod(periodStr) {
         }
         items.push({
             ruleId: rule._id, instanceId: instance._id, name: instance.name || rule.name,
-            category: instance.category || rule.category, currency, baseAmount: rule.amount,
+            category: instance.category || rule.category, currency, baseAmount: monthlyBase(rule, period),
             amount: instance.amount, dueDay: instance.dueDay || rule.dueDay, dueDate: instance.dueDate,
             status: instance.status, paidAt: instance.paidAt, paidAmount: instance.paidAmount,
-            paymentMethod: instance.paymentMethod, accountId: instance.accountId?._id || instance.accountId || rule.defaultAccountId?._id,
-            accountName: instance.accountId?.name || (instance.accountId ? undefined : rule.defaultAccountId?.name), notes: instance.notes,
+            paymentMode: instance.paymentMode || (instance.transactionId ? 'nuevo' : undefined),
+            paymentReference: instance.paymentReference, transactionId: instance.transactionId,
+            recognizedBy: instance.recognizedBy, recognizedAt: instance.recognizedAt,
+            paymentMethod: instance.paymentMethod, accountId: instance.accountId?._id || instance.accountId || (instance.status !== 'pagado' ? rule.defaultAccountId?._id : undefined),
+            accountName: instance.accountId?.name || (instance.accountId || instance.status === 'pagado' ? undefined : rule.defaultAccountId?.name), notes: instance.notes,
             isModified: Boolean(instance.isModified), wasAutoLoaded, isActive: rule.isActive
         });
+    }
+    for (const currency of ['ARS', 'USD']) {
+        summary[currency.toLowerCase()].reserve = reserveForPeriod(rules, period, currency);
     }
     return { period, summary, items };
 }
@@ -159,6 +168,8 @@ export async function createFixedExpense(payload, user = 'System') {
 }
 
 async function reversePayment(instance, user, session) {
+    if (instance.paymentMode === 'historico') return;
+    if (instance.paymentMode === 'vinculado') return unlinkPriorExpense(instance, session);
     if (!instance.transactionId) return;
     const transaction = await Transaction.findById(instance.transactionId).session(session);
     if (!transaction) throw new Error('No se encontró el movimiento del pago; no se pudo revertir');
@@ -188,13 +199,25 @@ export async function updateFixedExpenseMonthlyInstance(ruleId, periodStr, updat
     }
     if (updates.status !== undefined && !['pagado', 'pendiente', 'anulado'].includes(updates.status)) throw new Error('Estado inválido');
     if (updates.registerMovement !== undefined && typeof updates.registerMovement !== 'boolean') throw new Error('La opción de movimiento debe ser verdadera o falsa');
+    const mode = updates.paymentMode ?? 'nuevo';
+    if (!['nuevo', 'historico', 'vinculado'].includes(mode) || (updates.paymentMode !== undefined && updates.status !== 'pagado')) {
+        throw new Error('Modalidad de pago inválida.');
+    }
+    if (mode !== 'nuevo' && (updates.accountId || updates.registerMovement || updates.paymentMethod)) {
+        throw new Error('El reconocimiento no admite un nuevo débito.');
+    }
+    if (updates.transactionId !== undefined && mode !== 'vinculado') throw new Error('Elegí la opción de vincular un egreso.');
+    const recurringAmount = updates.recurringAmount === undefined ? undefined : validAmount(updates.recurringAmount);
     let paidAt;
     if (updates.paidAt !== undefined) {
         if (typeof updates.paidAt !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(updates.paidAt)) throw new Error('La fecha de pago no es válida');
         const calendar = updates.paidAt.slice(0, 10);
         const calendarDate = new Date(calendar + 'T15:00:00Z');
         if (!Number.isFinite(calendarDate.getTime()) || calendarDate.toISOString().slice(0, 10) !== calendar) throw new Error('La fecha de pago no es válida');
-        paidAt = new Date(updates.paidAt);
+        paidAt = updates.paidAt.length === 10 ? calendarDate : new Date(updates.paidAt);
+        if (mode === 'historico' && calendar > new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' })) {
+            throw new Error('La fecha de pago no puede ser futura.');
+        }
         if (!Number.isFinite(paidAt.getTime())) throw new Error('La fecha de pago no es válida');
     }
     return inTransaction(async session => {
@@ -208,10 +231,24 @@ export async function updateFixedExpenseMonthlyInstance(ruleId, periodStr, updat
             instance = rule.instances[rule.instances.length - 1];
         }
         const nextStatus = updates.status ?? instance.status;
+        if (updates.expectedStatus !== undefined && (instance.status !== updates.expectedStatus ||
+            (updates.expectedAmount !== undefined && instance.amount !== updates.expectedAmount) ||
+            (updates.expectedPaymentMode !== undefined && (instance.paymentMode || 'nuevo') !== updates.expectedPaymentMode))) {
+            throw new Error('El gasto cambió. Actualizá la lista antes de continuar.');
+        }
+        if (instance.status === 'pagado' && updates.status === 'pagado' &&
+            (mode !== (instance.paymentMode || 'nuevo') || mode === 'vinculado' && String(instance.transactionId) !== updates.transactionId)) {
+            throw new Error('El gasto ya está pagado. Revisá su detalle.');
+        }
+        if (updates.status === 'pagado' && instance.status === 'anulado') throw new Error('Restaurá el gasto antes de pagarlo.');
+        if (recurringAmount !== undefined) {
+            if (!rule.isActive || instance.status === 'anulado' || updates.status !== undefined) throw new Error('Editá la base de un gasto activo por separado.');
+            setMonthlyBase(rule, period, recurringAmount);
+        }
         if (amount !== undefined && amount !== instance.amount && instance.status === 'pagado' && nextStatus === 'pagado') {
             throw new Error('Para modificar el monto de un gasto pagado, volvé a pendiente primero');
         }
-        if (amount !== undefined) { instance.amount = amount; instance.isModified = true; }
+        if (amount !== undefined) { instance.amount = amount; instance.isModified = amount !== monthlyBase(rule, period); }
         if (updates.notes !== undefined) instance.notes = updates.notes;
         if (name !== undefined) {
             instance.name = name;
@@ -223,14 +260,25 @@ export async function updateFixedExpenseMonthlyInstance(ruleId, periodStr, updat
             }
         }
         if (updates.status !== undefined && nextStatus === 'pagado' && instance.status !== 'pagado') {
-            // A paid expense always has one real account debit, even when an old
-            // client sends registerMovement=false or omits the field.
-            const account = await validateAccount(updates.accountId || rule.defaultAccountId, instance.currency, session);
-            instance.paidAt = paidAt || new Date();
+            if (!(instance.amount > 0)) throw new Error('El importe a pagar debe ser positivo.');
+            instance.paymentMode = mode;
             instance.paidAmount = instance.amount;
-            instance.paymentMethod = updates.paymentMethod || 'efectivo';
-            instance.accountId = account._id;
-            if (account) {
+            instance.recognizedBy = user;
+            instance.recognizedAt = new Date();
+            if (mode === 'historico') {
+                instance.paidAt = paidAt;
+                instance.paymentReference = String(updates.paymentReference || '').trim().slice(0, 500);
+                instance.paymentMethod = 'otro';
+                instance.accountId = undefined;
+                instance.transactionId = undefined;
+            } else if (mode === 'vinculado') {
+                await linkPriorExpense(instance, updates.transactionId, session);
+            } else {
+                // Legacy registerMovement flags never bypass the normal payment flow.
+                const account = await validateAccount(updates.accountId || rule.defaultAccountId, instance.currency, session);
+                instance.paidAt = paidAt || new Date();
+                instance.paymentMethod = updates.paymentMethod || 'efectivo';
+                instance.accountId = account._id;
                 const description = 'Gasto Fijo: ' + instance.name + ' (' + period + ')';
                 const transaction = new Transaction({
                     type: 'Egreso', description, concept: description, category: instance.category,
@@ -250,6 +298,10 @@ export async function updateFixedExpenseMonthlyInstance(ruleId, periodStr, updat
             }
         } else if (updates.status !== undefined && nextStatus !== 'pagado') {
             await reversePayment(instance, user, session);
+            instance.paymentMode = undefined;
+            instance.paymentReference = undefined;
+            instance.recognizedBy = undefined;
+            instance.recognizedAt = undefined;
             instance.paidAt = undefined;
             instance.paidAmount = 0;
             instance.accountId = undefined;
@@ -274,7 +326,7 @@ export async function updateMasterFixedExpense(ruleId, updates, user = 'System')
             if (typeof updates.category !== 'string' || !updates.category.trim()) throw new Error('La categoría es requerida');
             rule.category = updates.category.trim();
         }
-        if (updates.amount !== undefined) rule.amount = validAmount(updates.amount);
+        if (updates.amount !== undefined) setMonthlyBase(rule, getMonthPeriod() < rule.startPeriod ? rule.startPeriod : getMonthPeriod(), validAmount(updates.amount));
         if (updates.currency !== undefined) rule.currency = validCurrency(updates.currency);
         if (updates.dueDay !== undefined) rule.dueDay = validDay(updates.dueDay);
         if (updates.defaultAccountId !== undefined) rule.defaultAccountId = updates.defaultAccountId || undefined;

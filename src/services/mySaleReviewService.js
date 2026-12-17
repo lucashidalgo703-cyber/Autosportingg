@@ -39,7 +39,7 @@ export async function loadMySaleReview(user, sales, previewPlan = null) {
     // This owner preview must never create one.
     const [accounts, rules, installments, settlements] = await Promise.all([
         Account.find({ isActive: { $ne: false } }).select('name isActive currency balance').lean(),
-        FixedExpense.find().select('isActive startPeriod currency amount instances.period instances.status instances.currency instances.amount').lean(),
+        FixedExpense.find().select('isActive startPeriod currency amount amountHistory instances.period instances.status instances.currency instances.amount').lean(),
         Installment.find({ saleId: { $in: saleIds }, status: { $ne: 'anulada' } }).select('saleId installmentNumber currency status amount paidAmount').lean(),
         Settlement.find({ status: { $ne: 'anulada' } }).select('type username includedSales.saleId includedSales.amount paymentInfo.transactionId paymentInfo.accountId status totalAmount currency').lean()
     ]);
