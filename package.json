@@ -22,6 +22,7 @@
     "test:gpt:expenses": "node tests/integration/gptExpenses.integration.test.js",
     "test:stock:unified": "node tests/integration/unifiedStock.integration.test.js",
     "test:sales:completion": "node tests/integration/saleCompletion.integration.test.js",
+    "test:sales:cancellation": "node tests/integration/saleCancellation.integration.test.js",
     "test:sales:trade-ins": "node tests/saleDepositSummary.test.js && node tests/integration/tradeInEditing.integration.test.js",
     "test:sales:trade-ins:browser": "node tests/browser/saleTradeIns.browser.mjs",
     "test:clients:assignee:browser": "node tests/browser/clientAssignee.browser.mjs",
