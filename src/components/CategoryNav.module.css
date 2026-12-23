@@ -127,3 +127,15 @@
   .label::before { display: none; }
   .label { font-size: 0.875rem; }
 }
+
+/* Fit the category shortcut and the title above both rows on small phones. */
+@media (max-width: 390px) {
+  .heading { gap: 0.375rem; margin-bottom: 0.875rem; }
+  .heading h2 { font-size: clamp(1.32rem, 6.85vw, 1.67rem); }
+  .zeroKm { gap: 0.2rem; padding-inline: 0.5rem; font-size: 0.8125rem; }
+  .zeroKm .count { font-size: 0.75rem; }
+}
+@media (max-width: 400px) and (max-height: 640px) {
+  .section { padding-top: 1rem; }
+  .caption { padding-bottom: 6%; }
+}

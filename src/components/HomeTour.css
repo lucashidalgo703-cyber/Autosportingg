@@ -311,7 +311,7 @@ body:has(.as-tour:not(.solid)) .navbar {
   .as-tour .search-field { padding: 0 10px; gap: 7px; }
   .as-tour .search-field input::placeholder { font-size: .87rem; }
 }
-@media(max-width:390px){
+@media(max-width:372px){
   .as-tour #recorrer span, .as-tour .search-field svg { display: none; }
   .as-tour #recorrer .mouse { display: block; }
   .as-tour #recorrer { width: 35px; }
@@ -334,4 +334,10 @@ body:has(.as-tour:not(.solid)) .navbar {
   .as-tour .quick { left: 4vw; transform: none; width: calc(100% - 190px); }
   .as-tour .quick a { white-space: normal; }
   .as-tour .controles { margin-left: auto; }
+}
+@media(min-width:373px) and (max-width:412px) {
+  .as-tour #recorrer { max-width: 78px; font-size: .75rem; }
+}
+@media(max-width:400px) and (max-height:640px) {
+  .as-tour .search { scroll-margin-top: calc(var(--header-height) + 14px); }
 }
