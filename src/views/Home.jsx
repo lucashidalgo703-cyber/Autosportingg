@@ -2,11 +2,7 @@
 import Hero from '../components/Hero';
 import CarCarousel from '../components/CarCarousel';
 import CategoryNav from '../components/CategoryNav';
-import Features from '../components/Features';
-import PurchaseProcess from '../components/PurchaseProcess';
-import FinancingTradeIn from '../components/FinancingTradeIn';
-import Testimonials from '../components/Testimonials';
-import FAQ from '../components/FAQ';
+import Warranty from '../components/Warranty';
 import Link from 'next/link';
 import { useCars } from '../hooks/useCars';
 import { motion } from 'framer-motion';
@@ -86,38 +82,7 @@ const Home = () => {
         </motion.div>
       </motion.section>
 
-      {/* 4. Razones para confiar (Features) */}
-      <Features />
-
-      {/* 5. Proceso de compra */}
-      <PurchaseProcess />
-
-      {/* 6. Financiación y Toma de Usados */}
-      <FinancingTradeIn />
-
-      {/* 7. Reseñas Reales */}
-      <Testimonials />
-
-      {/* 8. FAQ */}
-      <FAQ />
-
-      {/* 9. CTA Final */}
-      <motion.section 
-        className="final-cta section-padding"
-        initial="hidden"
-        whileInView="visible"
-        viewport={{ once: true }}
-        variants={sectionVariants}
-      >
-        <div className="container text-center">
-            <h2 className="text-4xl md:text-5xl font-black mb-6 text-[var(--c-ivory)]" style={{ fontFamily: 'var(--font-title)' }}>¿Listo para dar el salto?</h2>
-            <p className="text-[var(--c-ivory-muted)] text-lg mb-8 max-w-2xl mx-auto">Vení a conocer tu próximo vehículo o contactanos para recibir asesoramiento personalizado. Estamos para ayudarte.</p>
-            <div className="flex flex-col sm:flex-row gap-4 justify-center">
-                <Link href="/catalogo" className="btn btn-primary btn-lg">Ver catálogo de autos</Link>
-                <Link href="/contacto" className="btn btn-hero-outline btn-lg">Escribir por WhatsApp</Link>
-            </div>
-        </div>
-      </motion.section>
+      <Warranty />
 
       <style>{`
         .section-padding {
@@ -159,36 +124,6 @@ const Home = () => {
           border-color: var(--c-accent-red);
           transform: translateY(-3px) scale(1.05);
           box-shadow: var(--shadow-md);
-        }
-
-        .final-cta {
-            background-color: var(--c-carbon);
-            border-top: var(--border-thin);
-            margin-top: 2rem;
-        }
-
-        .btn-lg {
-            padding: 1rem 2rem;
-            font-size: 1.1rem;
-        }
-        
-        .btn-hero-outline {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            padding: var(--space-2) var(--space-4);
-            background-color: transparent;
-            border: 1px solid rgba(255,255,255,0.3);
-            color: var(--c-ivory);
-            font-weight: 500;
-            border-radius: var(--radius-md); 
-            transition: all 0.2s ease;
-        }
-
-        .btn-hero-outline:hover {
-            background-color: var(--c-ivory);
-            color: var(--c-carbon);
-            border-color: var(--c-ivory);
         }
 
         @media (max-width: 768px) {

@@ -1,0 +1,210 @@
+.as-warranty{--red:#f53530;--pop:#ff534d;--bg:#101012;--edge:#ffffff24;--gray:#b7b7be;--paper:#f4f3f0;--display:Barlow,Impact,sans-serif;--g:clamp(22px,5.7vw,105px);font:16px/1.55 Inter,Arial,sans-serif;color:#fafafa;background:var(--bg);scroll-behavior:smooth;scroll-padding-top:84px}
+.as-warranty *, .as-warranty *:before, .as-warranty *:after{box-sizing:border-box}
+.as-warranty, .as-warranty .w-title, .as-warranty h2, .as-warranty h3, .as-warranty p, .as-warranty ul, .as-warranty ol, .as-warranty figure{margin:0}
+.as-warranty button, .as-warranty input, .as-warranty a, .as-warranty summary{font:inherit;touch-action:manipulation}
+.as-warranty button, .as-warranty a, .as-warranty summary{color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.as-warranty a{text-decoration:none}
+.as-warranty button{background:none;border:0;padding:0}
+.as-warranty button:focus-visible, .as-warranty a:focus-visible, .as-warranty summary:focus-visible, .as-warranty input:focus-visible{outline:3px solid #ff7f70;outline-offset:4px}
+.as-warranty button:disabled{cursor:default}
+.as-warranty svg.ico{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;flex:none}
+.as-warranty .wrap{width:min(100% - var(--g)*2,1530px);margin:auto}
+.as-warranty .row{display:flex;align-items:center}
+.as-warranty .split{justify-content:space-between;gap:22px}
+.as-warranty .brand img{width:clamp(168px,15vw,240px);display:block}
+.as-warranty .ft a:hover{color:white;text-decoration:underline;text-underline-offset:5px}
+.as-warranty .cta{font-weight:700;font-size:14px;min-height:49px;display:inline-flex;gap:12px;align-items:center;justify-content:center;background:#e92f29;border-radius:50px;padding:12px 23px;line-height:1.35;color:white;transition:background .23s,transform .23s}
+.as-warranty .cta:hover{background:#cb211b;transform:translateY(-2px)}
+.as-warranty .cta .ico{width:18px;height:18px}
+.as-warranty .ghost{background:transparent;border:1px solid #ffffff42;color:white}
+.as-warranty .ghost:hover{background:#ffffff14}
+.as-warranty .kicker{font-size:11px;letter-spacing:.16em;text-transform:uppercase;font-weight:700;display:flex;align-items:center;gap:12px;line-height:1.45}
+.as-warranty .kicker:before{content:"";width:33px;height:2px;background:var(--red);flex:none}
+.as-warranty .w-title, .as-warranty h2{font-family:var(--display);font-weight:700;text-transform:uppercase;letter-spacing:-.018em;line-height:.96;text-wrap:balance}
+.as-warranty .w-title{font-size:clamp(44px,4.72vw,81px);margin:18px 0 19px}
+.as-warranty .w-title span{display:block;color:#ceced2}
+.as-warranty h2{font-size:clamp(50px,5vw,86px)}
+.as-warranty .copy{font-size:clamp(15px,1.12vw,19px);color:var(--gray);max-width:49ch;line-height:1.62}
+.as-warranty #garantia{overflow:hidden;background:radial-gradient(ellipse at 73% 48%,#252426 0,transparent 55%),var(--bg)}
+.as-warranty .intro{display:grid;grid-template-columns:38% 60%;gap:0 2%;grid-template-rows:auto 1fr;padding-top:clamp(46px,4.3vw,84px);padding-bottom:clamp(32px,3.6vw,72px)}
+.as-warranty .headline{position:relative;z-index:1}
+.as-warranty .choices{margin-top:30px}
+.as-warranty .option{border-top:1px solid var(--edge)}
+.as-warranty .option:last-child{border-bottom:1px solid var(--edge)}
+.as-warranty .option button{display:flex;width:100%;min-height:62px;align-items:center;gap:16px;text-align:left;font-weight:700;letter-spacing:-.025em;font-size:clamp(16px,1.27vw,21px);color:#d1d1d5}
+.as-warranty .option button svg{width:25px;height:25px}
+.as-warranty .option button .open{margin-left:auto;width:18px;height:18px;position:relative}
+.as-warranty .open:before, .as-warranty .open:after{content:"";position:absolute;width:14px;height:1.6px;top:50%;left:50%;background:currentColor;transform:translate(-50%,-50%)}
+.as-warranty .open:after{transform:translate(-50%,-50%) rotate(90deg);transition:transform .34s}
+.as-warranty [aria-expanded=true] .open:after, .as-warranty details[open] .open:after{transform:translate(-50%,-50%)}
+.as-warranty .option button:hover, .as-warranty .option button[aria-expanded=true]{color:#fff}
+.as-warranty .option button[aria-expanded=true] :is(.ico,.open), .as-warranty .option button:hover .ico{color:var(--pop)}
+.as-warranty .expl{display:grid;grid-template-rows:0fr;transition:grid-template-rows .36s cubic-bezier(.22,.7,.35,1)}
+.as-warranty .expl>div{overflow:hidden}
+.as-warranty [aria-expanded=true]+.expl{grid-template-rows:1fr}
+.as-warranty .expl p{font-size:15px;color:#c0c0c7;margin:0 14px 21px 41px;line-height:1.6;max-width:42ch}
+.as-warranty .stage{grid-area:1/2/3/3;align-self:center;margin:0 -3vw 0 -.4vw;min-width:0;position:relative}
+.as-warranty .vehicle{position:relative;aspect-ratio:766/510;isolation:isolate}
+.as-warranty .vehicle img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .42s;pointer-events:none;user-select:none;mask-image:linear-gradient(to right,transparent,#000 7%,#000 95%,transparent),linear-gradient(transparent,#000 19%,#000 81%,transparent);-webkit-mask-composite:source-in;mask-composite:intersect}
+.as-warranty .vehicle img.on{opacity:1}
+.as-warranty .pin{width:48px;height:48px;position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;transition:left .38s,top .38s;z-index:2;border-radius:50%}
+.as-warranty .pin i{height:29px;width:29px;display:grid;place-items:center;border:1.5px solid white;border-radius:50%;background:#141417d9;box-shadow:0 2px 14px #0007;color:white;transition:all .25s}
+.as-warranty .pin .ico{width:15px;height:15px;stroke-width:2.4}
+.as-warranty .pin[aria-pressed=true] i{background:var(--red);box-shadow:0 0 0 7px #f735303b,0 0 0 14px #f735301c,0 0 26px #fd2d2d85;border-color:#ff9797}
+.as-warranty .pin[aria-pressed=true] svg{display:none}
+.as-warranty .pin[aria-pressed=true] i:after{content:"";width:9px;height:9px;border-radius:50%;background:white}
+.as-warranty .pin:hover i{transform:scale(1.13)}
+.as-warranty .caption{padding:0 7% 0 5%;margin-top:-4px;position:relative}
+.as-warranty .caption .model{font-size:18px;letter-spacing:-.03em;font-weight:700}
+.as-warranty .caption p{font-size:12px;color:#aaaab1;margin-top:3px}
+.as-warranty .actions{gap:10px}
+.as-warranty .round{display:grid;place-items:center;border-radius:99px;border:1px solid #fff3;height:45px;width:45px;transition:background .2s}
+.as-warranty .round:hover{background:#fff2}
+.as-warranty .line{border-top:1px solid var(--edge);padding:30px 0 42px;gap:28px}
+.as-warranty .line>.ico{width:38px;height:38px;color:var(--pop)}
+.as-warranty .line .line-text{flex:1}
+.as-warranty .line-text strong{font-size:19px;letter-spacing:-.025em}
+.as-warranty .line-text p{color:#c3c3ca;font-size:14px;line-height:1.6;margin-top:4px;max-width:72ch}
+.as-warranty .buy{color:#141416;background:var(--paper);padding:clamp(54px,7vw,128px) 0}
+.as-warranty .buy-grid, .as-warranty .questions{display:grid;grid-template-columns:.95fr 1.05fr;gap:9%;align-items:start}
+.as-warranty .buy h2, .as-warranty .questions h2{margin:21px 0 20px}
+.as-warranty .steps{padding:0;list-style:none;margin:33px 0 0;max-width:490px;counter-reset:stage}
+.as-warranty .steps li{position:relative;padding:0 0 24px 51px;counter-increment:stage}
+.as-warranty .steps li:last-child{padding-bottom:0}
+.as-warranty .steps li:before{content:counter(stage);position:absolute;left:0;top:0;color:#28282c;display:grid;place-items:center;font-weight:700;border:1px solid #bdbdbd;width:34px;height:34px;border-radius:50%;font-size:14px}
+.as-warranty .steps li:not(:last-child):after{content:"";position:absolute;top:36px;bottom:2px;left:16px;width:1px;background:#d0d0cf}
+.as-warranty .steps strong, .as-warranty .plan h3{font-size:20px;letter-spacing:-.035em}
+.as-warranty .steps p{color:#57575c;font-size:15px;margin-top:5px}
+.as-warranty .plan{padding:clamp(23px,3.2vw,58px);border:1px solid #0001;background:white;border-radius:20px;box-shadow:0 25px 60px -46px #0004}
+.as-warranty .plan h3{font-size:clamp(23px,2vw,32px);line-height:1.22;margin-bottom:23px}
+.as-warranty label{cursor:pointer}
+.as-warranty .check{gap:12px;padding:15px 0;border-top:1px solid #1717191c;line-height:1.35}
+.as-warranty .check input{accent-color:#de2a24;width:20px;height:20px;margin:0;flex:none}
+.as-warranty .check label{font-weight:700;font-size:15px}
+.as-warranty .check a{margin-left:auto;color:#6a3733;display:flex;font-size:13px;align-items:center;gap:3px;text-decoration:underline;text-underline-offset:4px}
+.as-warranty .check a .ico{width:15px;height:15px}
+.as-warranty .note{padding:18px 20px;border-radius:10px;background:#f4f4f5;margin:13px 0 22px;font-size:14px;color:#535359;line-height:1.65;min-height:103px}
+.as-warranty .plan .cta{width:100%}
+.as-warranty .review{padding:42px 0;border-bottom:1px solid var(--edge);gap:24px}
+.as-warranty .review>.ico:first-child{color:var(--pop);width:33px;height:33px}
+.as-warranty .review p{flex:1;font-size:clamp(20px,1.9vw,33px);font-weight:700;letter-spacing:-.045em}
+.as-warranty .textlink{display:inline-flex;align-items:center;gap:10px;border-bottom:1px solid #929296;padding:4px 0;font-weight:700;font-size:14px}
+.as-warranty .textlink:hover{border-color:var(--pop);color:var(--pop)}
+.as-warranty .textlink .ico{width:16px;height:16px}
+.as-warranty .questions{padding:clamp(58px,6.8vw,106px) 0}
+.as-warranty .questions .copy{margin-bottom:26px}
+.as-warranty details{border-bottom:1px solid var(--edge)}
+.as-warranty details:first-child{border-top:1px solid var(--edge)}
+.as-warranty summary{font-size:17px;font-weight:700;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:17px;padding:23px 0;letter-spacing:-.02em}
+.as-warranty summary::-webkit-details-marker{display:none}
+.as-warranty summary .open{position:relative;flex:0 0 20px;width:20px;height:20px;color:var(--pop)}
+.as-warranty details p{color:#c3c3cb;font-size:15px;padding:0 13px 22px 0;line-height:1.7}
+.as-warranty .visit{background:#0c1624;position:relative;overflow:hidden;isolation:isolate;min-height:clamp(440px,38vw,720px);display:grid;align-items:center}
+.as-warranty .visit img, .as-warranty .visit picture, .as-warranty .visit:after{position:absolute;inset:0;width:100%;height:100%;z-index:-2;object-fit:cover;object-position:center 57%}
+.as-warranty .visit img{z-index:0}
+.as-warranty .visit:after{z-index:-1;content:"";background:linear-gradient(90deg,#07090eed 0%,#090a11a1 31%,#0e111812 68%),linear-gradient(0deg,#03040b76,transparent 42%)}
+.as-warranty .visit h2{margin:18px 0;font-size:clamp(50px,5.4vw,94px)}
+.as-warranty .visit .row{margin-top:28px;gap:12px;flex-wrap:wrap}
+.as-warranty .visit p{font-size:17px}
+.as-warranty footer{padding:44px 0 28px;background:#0c0c0e}
+.as-warranty .ft{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:24px;font-size:14px;color:#cacacf}
+.as-warranty footer .brand img{width:182px}
+.as-warranty footer small{font-size:12px;color:#96969e;display:block;border-top:1px solid var(--edge);padding-top:23px;margin-top:26px}
+@media(min-width:1700px){
+.as-warranty .stage{margin-right:-2vw}}
+@media(max-width:1100px){
+.as-warranty .intro{grid-template-columns:41% 58%;column-gap:1%}
+.as-warranty .buy-grid, .as-warranty .questions{gap:5%}
+.as-warranty .option button{min-height:55px}
+.as-warranty .expl p{font-size:14px;margin-left:40px}
+.as-warranty .caption p{max-width:29ch}
+.as-warranty .stage{margin-right:-4.5vw}
+.as-warranty .kicker{font-size:10px}}
+@media(max-width:870px){
+.as-warranty .intro{display:flex;flex-direction:column;padding-block:36px 27px}
+.as-warranty .headline, .as-warranty .choices, .as-warranty .stage{width:100%;max-width:660px;align-self:center}
+.as-warranty .w-title{font-size:clamp(45px,8vw,71px);margin:13px 0 14px}
+.as-warranty .copy{max-width:52ch}
+.as-warranty .stage{order:1;margin:12px 0 0}
+.as-warranty .choices{order:2;margin:20px 0 0}
+.as-warranty .caption{padding-inline:0}
+.as-warranty .caption p{max-width:none}
+.as-warranty .option button{min-height:57px}
+.as-warranty .line{display:grid;grid-template-columns:auto 1fr;gap:16px}
+.as-warranty .line .cta{grid-column:2;justify-self:start}
+.as-warranty .buy-grid, .as-warranty .questions{grid-template-columns:1fr;gap:34px}
+.as-warranty .steps{max-width:100%}
+.as-warranty .review{display:grid;grid-template-columns:auto 1fr;gap:10px 17px}
+.as-warranty .review a{grid-column:2;justify-self:start}
+}
+@media(max-width:600px){
+.as-warranty{--g:5.5vw;scroll-padding-top:67px}
+.as-warranty .brand img{width:151px}
+.as-warranty .w-title{font-size:clamp(37px,11.1vw,62px)}
+.as-warranty h2{font-size:clamp(41px,11vw,60px)}
+.as-warranty .headline .copy{line-height:1.5;font-size:14px}
+.as-warranty .stage{width:109%;margin:8px -4.5% 0}
+.as-warranty .caption{padding-inline:4%;gap:7px;margin-top:0}
+.as-warranty .caption .model{font-size:15px}
+.as-warranty .caption p{font-size:11px;max-width:31ch}
+.as-warranty .actions{gap:7px}
+.as-warranty .round{height:40px;width:40px}
+.as-warranty .pin{width:42px;height:42px}
+.as-warranty .pin i{width:24px;height:24px}
+.as-warranty .pin[aria-pressed=true] i{box-shadow:0 0 0 5px #f735303b,0 0 0 9px #f735301c}
+.as-warranty .choices{margin-top:22px}
+.as-warranty .option button{min-height:52px;font-size:16px;gap:13px}
+.as-warranty .expl p{margin:1px 0 17px 38px}
+.as-warranty .line{padding:26px 0 36px;gap:13px}
+.as-warranty .line>.ico{width:26px;height:26px;margin-top:3px;align-self:start}
+.as-warranty .line-text strong{font-size:17px}
+.as-warranty .line .cta{grid-column:1/-1;width:100%;margin-top:6px}
+.as-warranty .steps li{padding-left:45px}
+.as-warranty .steps strong{font-size:18px}
+.as-warranty .steps p{font-size:14px}
+.as-warranty .plan{padding:21px 18px}
+.as-warranty .check{gap:9px;flex-wrap:wrap}
+.as-warranty .check label{font-size:14px}
+.as-warranty .check a{font-size:12px}
+.as-warranty summary{font-size:16px}
+.as-warranty .review>.ico:first-child{width:26px;height:26px}
+.as-warranty .visit{min-height:132vw;align-items:start;padding-top:42px}
+.as-warranty .visit img{object-position:center 55%}
+.as-warranty .visit:after{background:linear-gradient(#050b19ee,#04091770 45%,transparent 68%,#050b1960)}
+.as-warranty .visit .row{margin-top:18px;gap:7px}
+.as-warranty .visit .cta{min-height:42px;padding:10px 13px;font-size:13px;gap:7px}
+.as-warranty .visit h2{font-size:10.7vw;margin:12px 0}
+.as-warranty .visit p{font-size:14px}
+.as-warranty .ft{display:grid;grid-template-columns:auto 1fr;gap:18px;font-size:13px}
+.as-warranty .ft .brand{grid-column:1/-1}
+.as-warranty .ft a:nth-child(even){justify-self:start}
+.as-warranty .ft a:nth-child(odd){justify-self:end}
+}
+@media(max-width:379px){
+.as-warranty header .cta{font-size:11px;padding-inline:10px}
+.as-warranty .brand img{width:133px}
+.as-warranty .caption p{max-width:25ch}
+.as-warranty .pin{width:37px;height:37px}
+.as-warranty .ft{font-size:12px}}
+@media(prefers-reduced-motion:reduce){
+.as-warranty{scroll-behavior:auto}
+.as-warranty *, .as-warranty *:before, .as-warranty *:after{transition:none!important}}
+.as-warranty { color-scheme: dark; }
+.as-warranty .buy { color-scheme: light; }
+.as-warranty .w-title, .as-warranty h2, .as-warranty h3 { color:inherit; }
+.as-warranty :is(#garantia,#compra,#preguntas,#agencia){ scroll-margin-top:var(--header-height,80px); }
+.as-warranty .pin { padding:0; }
+.as-warranty .visit .row { margin-top:28px; }
+.app:has(.as-warranty) > .footer { display:none; }
+@media (min-width:851px) and (max-width:1100px) {
+  body:has(.as-warranty) .navbar .desktop-nav { gap:18px; }
+}
+@media (max-width:870px) {
+  .as-warranty footer { padding-bottom:88px; }
+  .as-warranty .caption { padding-right: max(0px, calc(85px - var(--g))); }
+}
+@media (max-width:600px) {
+  .as-warranty .caption { padding-right:72px; }
+  .as-warranty .caption .model { font-size:clamp(13px,3.7vw,15px); }
+  .as-warranty .visit .row { margin-top:18px; }
+}

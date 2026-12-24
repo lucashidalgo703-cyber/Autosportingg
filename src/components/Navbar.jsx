@@ -70,6 +70,7 @@ const Navbar = () => {
           <Link href="/" className={`nav-link ${isActive('/') ? 'active' : ''}`}>Inicio</Link>
           <Link href="/catalogo" className={`nav-link ${isActive('/catalogo') ? 'active' : ''}`}>Catálogo</Link>
           <Link href="/financiacion" className={`nav-link ${isActive('/financiacion') ? 'active' : ''}`}>Financiación</Link>
+          {pathname === '/' && <a href="#garantia" className="nav-link">Garantía</a>}
           <Link href="/nosotros" className={`nav-link ${isActive('/nosotros') ? 'active' : ''}`}>Nosotros</Link>
           <Link href="/contacto" className={`nav-link ${isActive('/contacto') ? 'active' : ''}`}>Contacto</Link>
 
@@ -113,6 +114,11 @@ const Navbar = () => {
               <motion.div variants={itemVariants}>
                 <Link href="/financiacion" onClick={() => setIsOpen(false)} className={isActive('/financiacion') ? 'active' : ''}>Financiación</Link>
               </motion.div>
+              {pathname === '/' && (
+                <motion.div variants={itemVariants}>
+                  <a href="#garantia" onClick={() => setIsOpen(false)}>Garantía</a>
+                </motion.div>
+              )}
               <motion.div variants={itemVariants}>
                 <Link href="/nosotros" onClick={() => setIsOpen(false)} className={isActive('/nosotros') ? 'active' : ''}>Nosotros</Link>
               </motion.div>
