@@ -10,37 +10,46 @@ import { resolveImagePosition, resolveImagePositionByIndex } from '../lib/format
 import { useFavorites } from '../context/FavoritesContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import VehiclePhoto from '../components/VehiclePhoto';
+import VehicleInquiryFallback from '../components/VehicleInquiryFallback';
+import { useVehicleInquiry } from '../hooks/useVehicleInquiry.js';
 
 const CarDetail = () => {
     const { id } = useParams();
     const [car, setCar] = React.useState(null);
     const [loading, setLoading] = React.useState(true);
     const { isFavorite, toggleFavorite } = useFavorites();
+    const inquiry = useVehicleInquiry(car);
 
     React.useEffect(() => {
+        const controller = new AbortController();
+        let current = true;
         const fetchSingleCar = async () => {
             try {
                 setLoading(true);
+                setCar(null);
                 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
                 const baseUrl = process.env.NODE_ENV === 'production' ? '' : API_URL;
-                const response = await fetch(`${baseUrl}/api/public/cars/${id}`);
+                const response = await fetch(`${baseUrl}/api/public/cars/${id}`, { signal: controller.signal });
                 if (response.ok) {
                     const data = await response.json();
-                    setCar(data);
-                } else {
+                    if (current) setCar(data);
+                } else if (current) {
                     setCar(null);
                 }
             } catch (err) {
-                console.error("Error fetching car detail:", err);
-                setCar(null);
+                if (current) {
+                    console.error("Error fetching car detail:", err);
+                    setCar(null);
+                }
             } finally {
-                setLoading(false);
+                if (current) setLoading(false);
             }
         };
 
         if (id) {
             fetchSingleCar();
         }
+        return () => { current = false; controller.abort(); };
     }, [id]);
 
     const carId = car ? (car._id || car.id) : null;
@@ -99,7 +108,7 @@ const CarDetail = () => {
     };
 
     React.useEffect(() => {
-        if (loading || !car) return;
+        if (loading || !car || inquiry.fallbackOpen) return;
 
         const handleKeyDown = (event) => {
             if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -122,7 +131,7 @@ const CarDetail = () => {
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [car, loading, navigateImage, showLightbox]);
+    }, [car, loading, navigateImage, showLightbox, inquiry.fallbackOpen]);
 
     // Preload next and previous images dynamically
     React.useEffect(() => {
@@ -177,9 +186,6 @@ const CarDetail = () => {
     }
 
     const currentImg = activeImage || car.coverImage || (car.images && car.images[0]);
-    // The public vehicle URL lets WhatsApp build a preview using the cover photo.
-    const vehicleUrl = `https://autosportingg.com/auto/${encodeURIComponent(carId)}`;
-    const whatsappUrl = `https://wa.me/5492974045378?text=${encodeURIComponent(`Hola AutoSporting, estoy interesado en el ${car.brand} ${car.name} ${car.year}\n\n${vehicleUrl}`)}`;
 
     return (
         <main className="container page-padding">
@@ -390,11 +396,16 @@ const CarDetail = () => {
                     )}
 
                     <button
-                        onClick={() => window.open(whatsappUrl, '_blank')}
+                        onClick={inquiry.shareInquiry}
+                        disabled={inquiry.loadingPhoto || inquiry.busy}
+                        aria-busy={inquiry.loadingPhoto || inquiry.busy}
                         className="btn btn-primary full-width"
                     >
-                        Consultar por WhatsApp
+                        {inquiry.loadingPhoto ? 'Preparando foto…' : inquiry.busy ? 'Compartiendo…' : 'Consultar por WhatsApp'}
                     </button>
+                    <p className="mt-3 text-sm text-neutral-400">
+                        Compartí la foto y el mensaje. Elegí WhatsApp y el contacto AutoSporting (+54 9 297 404-5378).
+                    </p>
 
                     <div className="mt-16 space-y-3 p-4 bg-white/5 rounded-lg border border-white/10">
                         <p className="flex items-center gap-2 text-lg font-light text-white tracking-wide">
@@ -408,15 +419,28 @@ const CarDetail = () => {
                     {/* Floating WhatsApp Button (Mobile only) */}
                     <div className="mobile-cta-bar">
                         <button
-                            onClick={() => window.open(whatsappUrl, '_blank')}
+                            onClick={inquiry.shareInquiry}
+                            disabled={inquiry.loadingPhoto || inquiry.busy}
+                            aria-busy={inquiry.loadingPhoto || inquiry.busy}
                             className="btn-floating-whatsapp"
                         >
                             <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L0 24l6.335-1.662c1.72.937 3.659 1.432 5.625 1.433h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
-                            Consultar ahora
+                            {inquiry.loadingPhoto ? 'Preparando foto…' : inquiry.busy ? 'Compartiendo…' : 'Consultar ahora'}
                         </button>
                     </div>
                 </div>
             </div>
+
+            <VehicleInquiryFallback
+                open={inquiry.fallbackOpen}
+                onClose={inquiry.closeFallback}
+                onDownloadPhoto={inquiry.downloadPhoto}
+                onOpenChat={inquiry.openChat}
+                photoAvailable={Boolean(inquiry.photoFile)}
+                photoUrl={inquiry.photoUrl}
+                vehicleTitle={inquiry.vehicleTitle}
+                reason={inquiry.reason}
+            />
 
             {/* Lightbox Modal */}
             {showLightbox && (activeImage || car.coverImage || (car.images && car.images.length > 0)) && (
