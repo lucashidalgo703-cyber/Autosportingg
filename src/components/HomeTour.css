@@ -18,8 +18,6 @@ body:has(.as-tour:not(.solid)) .navbar {
 .as-tour :is(button, a):focus-visible { outline: 3px solid #ff867f; outline-offset: 3px; }
 .as-tour :is(.quick, .primary, .secondary, .icon-btn, .search, .search-field) { display: flex; align-items: center; }
 .as-tour dialog { margin: auto; max-width: none; color: white; overscroll-behavior: contain; }
-.as-tour #motion[data-still="true"] svg:first-child,
-.as-tour #motion:not([data-still="true"]) svg:last-child { display: none; }
 
 .as-tour svg{width:1.3em;height:1.3em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 .as-tour .icon-btn{position:relative;justify-content:center;width:44px;height:44px;border-radius:50%;transition:color .25s,background .25s,transform .25s}
@@ -95,11 +93,10 @@ body:has(.as-tour:not(.solid)) .navbar {
 .as-tour .planos button{height:44px;display:grid;place-items:center;padding:0 4px}
 .as-tour .planos i{position:relative;overflow:hidden;display:block;height:3px;width:clamp(22px,2.5vw,42px);background:#ffffff5e;border-radius:2px;transition:background .22s}
 .as-tour .planos button:hover i{background:white}
-.as-tour .planos [aria-current] i{background:#ed37369c}
+.as-tour .planos [aria-current] i{background:#ff524a}
 .as-tour .controles .icon-btn{width:41px;height:41px;border:1px solid #ffffff69;background:#010a1480}
 .as-tour .controles .icon-btn:hover{background:#ffffff26}
 .as-tour .controles svg{width:17px;height:17px}
-.as-tour.paused .mouse path{animation-play-state:paused}
 
 @media (max-width:920px){
   .as-tour{--margen:4vw}
@@ -148,7 +145,7 @@ body:has(.as-tour:not(.solid)) .navbar {
   .as-tour .planos{display:none}
 }
 @media(prefers-reduced-motion:reduce){
-  .as-tour:not(.force-motion) #recorrido{height:var(--screen)}
+  .as-tour #recorrido{height:var(--screen)}
 }
 .as-tour .sombras:after, .as-tour .sombras:before{content:"";position:absolute;inset:0}
 .as-tour .sombras:before{opacity:var(--sombra-macro,0);background:linear-gradient(140deg,#020815dc,transparent 56%),linear-gradient(180deg,#0006,transparent 45%,#0008)}
@@ -171,10 +168,7 @@ body:has(.as-tour:not(.solid)) .navbar {
 .as-tour .mapa span{font-size:.875rem;font-weight:600;letter-spacing:normal;text-transform:none;line-height:1.4;
   border-left:1px solid #ffffff73;padding-left:14px;margin-left:5px;text-decoration:underline;text-underline-offset:4px;text-decoration-color:#ffffff83}
 .as-tour .mapa:hover span, .as-tour .mapa:focus-visible span{text-decoration-color:currentColor}
-.as-tour .planos [aria-current] i:before{content:"";position:absolute;inset:0;background:#ff524a;
-  transform-origin:left;transform:scaleX(max(.12,var(--avance,0)))}
 .as-tour .planos [aria-current]:hover i{background:#fa5b53}
-.as-tour.en-espera .mouse path{animation-play-state:paused}
 @media(max-width:850px){
   .as-tour .sombras:after{background:linear-gradient(#040d1f,rgba(6,14,28,.57) 21%,transparent 45%)}
 }

@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Form from 'next/form';
-import { LayoutGrid, MapPin, Maximize, Pause, Play, Search, Tag, X } from 'lucide-react';
+import { LayoutGrid, MapPin, Maximize, Search, Tag, X } from 'lucide-react';
 import { mountTour } from './homeTour';
 import './HomeTour.css';
 
@@ -78,7 +78,6 @@ export default function Hero() {
                 <button type="button" aria-label="Frente de la SW4" title="Frente de la SW4"><i></i></button>
                 <button type="button" aria-label="La agencia" title="La agencia"><i></i></button>
               </div>
-              <button type="button" aria-label="Pausar recorrido" id="motion" className="icon-btn" title="Pausar recorrido"><Pause aria-hidden="true" /><Play aria-hidden="true" /></button>
               <button type="button" id="expand" className="icon-btn" aria-label="Ver imagen completa" title="Ver imagen completa" aria-haspopup="dialog"><Maximize aria-hidden="true" /></button>
             </div>
           </div>

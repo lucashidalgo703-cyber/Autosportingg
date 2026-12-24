@@ -7,9 +7,9 @@ export function mountTour(root) {
     node.addEventListener(event, handler, { ...options, signal: abort.signal });
   }
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let paused = reduced.matches, introTimer = 0;
+  let introTimer = 0;
   const stage=$('#recorrido'), hero=$('.hero');
-  const deck=$$('.planos button'), shots=$$('.toma'), motion=$('#motion'), next=$('#recorrer');
+  const deck=$$('.planos button'), shots=$$('.toma'), next=$('#recorrer');
   const titleText=$('#recorrer span'), head=root;
   const patio=$('#patio'), sky=$('#fondo'), floor=$('#piso'), left=$('#fila-izq'), right=$('#fila-der');
   const detail=$('#detalle'), local=$('#local'), shadows=$('.sombras');
@@ -56,21 +56,27 @@ export function mountTour(root) {
     const m=[a,b,0,wx,c,d,0,wy,0,0,1,0,tx,ty,0,w];
     css(el,'transform','matrix3d('+m.join(',')+')');
   }
-  let w=0,h=0,range=0,wide=true,phone=false,visible=true;
-  let targetX=0,targetY=0,tx=0,ty=0,playTime=0,clock=reduced.matches?3:0,index=-1,scrollTimer=0;
-  let progress=0,scrollAim=0,previousScroll=0,scrollMode=false,scrubFrom=0,initialStep=0;
-  let travelTo=null,ready=false,manual=false;
+  let w=0,h=0,range=0,origin=0,phone=false,ready=false,index=-1;
   const mapLink=$('.mapa');
   const requestedShot=new URLSearchParams(location.search).get('escena');
-  const initialScene=['panoramica','playa','sw4','agencia'].indexOf(requestedShot);
-  let preview=requestedShot==='alejamiento' && scrollY<1;
-  const pullStart=13.33, pullEnd=19.95, holdEnd=23.25, loop=24.45;
-  const chapters=[0,6.3,10.5,15.2,holdEnd], stops=[1.8,8.4,11.8,20.2], scrollEnd=20.65;
+  const initialScene=requestedShot==='alejamiento'?2:['panoramica','playa','sw4','agencia'].indexOf(requestedShot);
+  const pullStart=13.33, pullEnd=19.95;
+  // Start where the camera begins to move, skipping the old opening hold.
+  const stops=[4.3,8.4,11.8,20.2];
+  const positions=[0,.30,.53,.96];
+  // Both scrolling and scene buttons use the same reversible camera path.
+  function frameAt(fraction){
+    const i=positions.findIndex(p=>p>=fraction);
+    if(i<0)return stops[3];
+    if(i===0)return stops[0];
+    const u=(fraction-positions[i-1])/(positions[i]-positions[i-1]);
+    return lerp(stops[i-1],stops[i],u);
+  }
   function setIndex(i){
     if(index===i)return;
     index=i;
     if(!ready)$('#poster').hidden=i>1;
-    if(i!==3 && document.activeElement===mapLink)motion.focus({preventScroll:true});
+    if(i!==3 && document.activeElement===mapLink)next.focus({preventScroll:true});
     shots.forEach((shot,k)=>shot.setAttribute('aria-hidden',String(k!==i)));
     deck.forEach((b,k)=>{if(i===k)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')});
     titleText.textContent=i===3?'Explorá por estilo':'Deslizá para explorar';
@@ -78,16 +84,16 @@ export function mountTour(root) {
   }
   function fleet(t){
     // Camera position in units of the original distance to the SW4.
-    const arrive=ease(0,2.9,t), back=ease(4.3,8.2,t), forward=ease(7.3,10.9,t);
+    const back=ease(4.3,8.2,t), forward=ease(7.3,10.9,t);
     const lift=ease(5.5,8,t)*(1-ease(8.4,10.3,t));
-    const breath=Math.sin(clock*.65);
-    const offset=1.54*forward-.24*back+.055*(1-arrive)+.009*breath+.159*(1-ease(0,1.85,clock));
-    const rail=28*tx+lift*42*Math.sin((t-6.4)*1.16);
-    const boom=lift*63+ty*11;
+    const breath=Math.sin(t*.65);
+    const offset=1.54*forward-.24*back+.009*breath;
+    const rail=lift*42*Math.sin((t-6.4)*1.16);
+    const boom=lift*63;
     const F=Math.max(w/1640,h/951);
 
     const S=phone?Math.min(h*.00078,w*.00152):Math.min(h*.000943,w*.000607);
-    const cx=w*.5 + tx*w*.007, cy=h*(phone?.53:.542)+h*(lift*.036+.006*ty);
+    const cx=w*.5, cy=h*(phone?.53:.542)+h*lift*.036;
     const arc=ease(8.8,10.85,t);
     const horizon=cy-arc*h*.103;
     const vy=horizon+(phone?.013*h:0);
@@ -99,15 +105,14 @@ export function mountTour(root) {
     plane(left,-1/3500,0,plateF,cx,vy,dist,boom,rail);
     plane(right,1/3500,0,plateF,cx,vy,dist,boom,rail);
     plane(floor,0,1/239,plateF,cx,vy,dist,boom,rail);
-    const entrance=1-ease(0,2.9,t);
     const sideScale=1.31/Math.max(.24,1.31-offset);
     const sSide=sideScale*S*(phone?.79:1);
     const extra=back*100 + 270*forward + (phone?13:0);
     const mainScale=S/(1+.57*ease(5.78,8.75,t)-offset);
-    const level=cy+ty*5;
+    const level=cy;
     const badgeY=level+mainScale*(boom-7);
     const badgeX=cx+(6-rail)*mainScale;
-    const pulse=.45+.13*Math.sin(clock*1.45)+.16*entrance;
+    const pulse=.45+.13*Math.sin(t*1.45);
     [hilux,peugeot].forEach((item,i)=>{
       const dx=item.x-836+(i?extra:-extra);
       const center=cx+sSide*(dx-rail/1.31);
@@ -119,7 +124,7 @@ export function mountTour(root) {
       opacity(item.reflections,.54);
     });
     place(toyota.el,badgeX-842*mainScale,badgeY-533*mainScale,mainScale);
-    opacity(toyota.glow,.4+.13*breath+.53*gauss(t-1.09,.32)+.62*gauss(t-9.85,.65));
+    opacity(toyota.glow,.4+.13*breath+.62*gauss(t-9.85,.65));
     opacity(toyota.reflections,.68+.07*breath);
     return {badgeX,badgeY,mainScale};
   }
@@ -144,8 +149,8 @@ export function mountTour(root) {
     const lateral=53*(1-arc)*depthTravel, elevation=32*(1-arc)*depthTravel;
     const sway=Math.sin(Math.PI*u)*(1-u);
     const arcOffset=(portrait?.105:.155)+.09*(1-ease(.16,.46,u));
-    const ax=lerp(w*.5+tx*w*.016,endX,settle)-w*arcOffset*sway;
-    const ay=lerp(h*(.493+.066*ease(10.7,13.55,pullStart)+ty*.012),endY,settle)-h*.067*sway;
+    const ax=lerp(w*.5,endX,settle)-w*arcOffset*sway;
+    const ay=lerp(h*(.493+.066*ease(10.7,13.55,pullStart)),endY,settle)-h*.067*sway;
 
     function project(el,depth,dx=0,dy=0,unit=1,originX=0,originY=0){
       const X=originX-1197,Y=originY-514;
@@ -207,16 +212,14 @@ export function mountTour(root) {
   }
   let wideShotReady=false;
   function render(t){
-    const final=ease(holdEnd,loop,t);
-    const time=final>0?0:t;
-    const introOpacity=1-ease(10.03,10.57,t)+final;
+    const introOpacity=1-ease(10.03,10.57,t);
     const pulling=t>=pullStart;
-    const endAlpha=ease(pullStart,pullStart+.42,t)*(1-final);
+    const endAlpha=ease(pullStart,pullStart+.42,t);
     const macroAlpha=pulling?(wideShotReady && t>=pullEnd?0:pullBack(t)):ease(10.03,10.57,t);
     wideShotReady=t>=pullEnd;
     css(patio,'visibility',introOpacity>.001?'visible':'hidden');
     let alignment;
-    if(introOpacity>.001)alignment=fleet(time);
+    if(introOpacity>.001)alignment=fleet(t);
     opacity(patio,introOpacity);
     if(!pulling && macroAlpha>0){
       css(detail,'maskImage','');
@@ -225,8 +228,8 @@ export function mountTour(root) {
       const scale=Math.max(w/1590,h/920);
       const settle=ease(10.03,10.57,t), push=ease(10.7,13.55,t);
       const k=scale*(1.04+.22*push);
-      const targetY=h*(.493+.066*push)+ty*h*.012;
-      const targetX=w*.5+tx*w*.016;
+      const targetY=h*(.493+.066*push);
+      const targetX=w*.5;
       const s=alignment?lerp(.302*alignment.mainScale,k,settle):k;
       const x=alignment?lerp(alignment.badgeX,targetX,settle):targetX;
       const y=alignment?lerp(alignment.badgeY,targetY,settle):targetY;
@@ -235,18 +238,16 @@ export function mountTour(root) {
     opacity(detail,macroAlpha);
     opacity(exitShot,endAlpha);
     css(shadows,'backgroundColor','rgba(0,5,15,'+(.23*macroAlpha+.03*endAlpha).toFixed(3)+')');
-    const i=t<chapters[1]||final>.5?0:t<chapters[2]?1:t<chapters[3]?2:3;
+    const i=t<6.3?0:t<10.5?1:t<15.2?2:3;
     setIndex(i);
-    const elapsed=clamp((t-chapters[i])/(chapters[i+1]-chapters[i]));
-    deck[i].style.setProperty('--avance', (i===0 && final>.5?0:elapsed).toFixed(3));
-    const weights=[1-ease(5.78,6.47,t)+final, ease(6.18,6.95,t)-ease(9.83,10.49,t),ease(10.46,11.23,t)-ease(13.15,13.94,t),ease(17.18,18.38,t)-final];
+    const weights=[1-ease(5.78,6.47,t),ease(6.18,6.95,t)-ease(9.83,10.49,t),ease(10.46,11.23,t)-ease(13.15,13.94,t),ease(17.18,18.38,t)];
     const mapActive=weights[3]>.35 && i===3;
     if(mapLink.tabIndex!==(mapActive?0:-1))mapLink.tabIndex=mapActive?0:-1;
     shots.forEach((shot,j)=>{
       const a=weights[j];
       opacity(shot,a);
       if(a>0){
-        const sign=(j===0?t<5||t>20:t<stops[j])?1:-1;
+        const sign=(j===0?t<5:t<stops[j])?1:-1;
         const dy=(1-a)*sign*25;
         css(shot,'transform','translate3d(0,'+dy.toFixed(2)+'px,0)');
       }
@@ -255,95 +256,50 @@ export function mountTour(root) {
     hero.style.setProperty('--sombra-macro',macroAlpha.toFixed(3));
     hero.style.setProperty('--sombra-local',endAlpha.toFixed(3));
   }
-  let raf=0,last=0;
+  let raf=0,last=0,scrollTimer=0;
+  let current=stops[0],aim=current;
   // Don't leave a flash, transparent title, or two overlapping details on screen
   // when a user lifts a finger partway through a transition.
   function clearFrame(value){
-    for (const [a,b,l,r] of [[5.78,6.96,5.65,7.14],[9.84,11.19,9.72,11.3],[13.4,14.56,13.15,14.74],[17.18,18.38,17.12,18.42],[holdEnd,loop,holdEnd-.1,0]]){
+    for (const [a,b,l,r] of [[5.78,6.96,5.65,7.14],[9.84,11.19,9.72,11.3],[13.4,14.56,13.15,14.74],[17.18,18.38,17.12,18.42]]){
       if(value>a&&value<b)return value<(a+b)/2?l:r;
     }
     return value;
   }
-  function settle(){
-    if(!scrollMode)return;
-    scrollAim=clearFrame(scrollAim);
-    showPlayback(scrollAim>0||paused);
-    request();
-  }
-  const dialogs=$$('dialog');
+  // Only render while catching up to an input. An idle page stays on its frame.
   function request(){
-    if(!abort.signal.aborted && !raf && !document.hidden && visible)raf=requestAnimationFrame(tick);
+    if(!raf && !abort.signal.aborted && !document.hidden && !panorama.open && current!==aim){
+      raf=requestAnimationFrame(tick);
+    }
   }
   function tick(now){
     raf=0;
-    if(document.hidden || !visible || dialogs.some(el=>el.open)){last=0;return}
-    if(document.querySelector('[data-brand-intro]')){
+    if(document.hidden || panorama.open){last=0;return}
+    const dt=last?Math.min((now-last)/1000,.1):1/60;
+    current=lerp(current,aim,1-Math.exp(-16*dt));
+    if(Math.abs(current-aim)<.003)current=aim;
+    render(current);
+    last=current===aim?0:now;
+    request();
+  }
+  function scrolled(instant=false){
+    const y=Math.max(0,window.scrollY-origin);
+    head.classList.toggle('solid',y>range+h*.19);
+    if(range<=1 || reduced.matches)return;
+    clearTimeout(scrollTimer);
+    aim=frameAt(clamp(y/range));
+    if(!instant && y>range+h && current===aim)return;
+    if(instant || y>range+h){
       last=0;
-      request();
+      current=aim=clearFrame(aim);
+      render(current);
       return;
     }
-    const dt=last?clamp((now-last)/1000,0,.18):0;
-    last=now;
-    const playing=!paused && !manual && !scrollMode && ready;
-    if(playing || travelTo)clock+=dt;
-    if(travelTo){
-      const move=travelTo;
-      move.age+=dt;
-      playTime=lerp(move.from,move.to,ease(0,move.length,move.age));
-      if(move.age>=move.length)travelTo=null;
-    }else if(scrollMode){
-      progress=paused?scrollAim:lerp(progress,scrollAim,1-Math.exp(-13*dt));
-      if(Math.abs(progress-scrollAim)<.0002)progress=scrollAim;
-      playTime=progress;
-      if(scrollAim===0 && playTime<.01){
-        scrollMode=false;
-        showPlayback(paused);
-        playTime=0;
-      }
-    }else if(playing){
-      playTime=(playTime+dt*1.45)%loop;
-      if(preview && playTime>=stops[3]){
-        playTime=stops[3];
-        manual=true;
-        showPlayback(true);
-      }
-    }
-    if(playing || travelTo){
-      tx=lerp(tx,targetX,1-Math.exp(-dt*4));
-      ty=lerp(ty,targetY,1-Math.exp(-dt*4));
-    }
-    render(playTime);
-    const settling=scrollMode && progress!==scrollAim;
-    if((ready && !paused && !manual && !scrollMode) || travelTo || settling)raf=requestAnimationFrame(tick);
-    else last=0;
-  }
-  function scrolled(){
-    const y=Math.max(0,window.scrollY),delta=y-previousScroll;
-    previousScroll=y;
-    head.classList.toggle('solid',y>range+h*.19);
-    visible=y<range+h+12;
-    if(!visible){last=0;return}
-    const pct=clamp(y/Math.max(1,range));
-    if(Math.abs(delta)>.1 && range>1){
-      preview=false;
-      manual=false;
-      clearTimeout(scrollTimer);
-      scrollTimer=setTimeout(settle,155);
-      if(!scrollMode || (delta<0 && initialStep===0 && pct>.02)){
-        progress=playTime;
-        initialStep=clamp((y-delta)/range,0,.999);
-        scrubFrom=playTime;
-        scrollMode=true;
-        travelTo=null;
-      }
-      if(pct===0)scrollAim=0;
-      else if(pct<initialStep)scrollAim=scrubFrom*pct/Math.max(initialStep,.001);
-      else{
-        const u=(pct-initialStep)/(1-initialStep);
-        // Jump straight to motion when scrolling during the opening hold.
-        const start=clamp(scrubFrom,4.65,scrollEnd);
-        scrollAim=lerp(scrubFrom,lerp(start,scrollEnd,u),ease(0,.16,u));
-      }
+    if(clearFrame(aim)!==aim){
+      scrollTimer=window.setTimeout(()=>{
+        aim=clearFrame(aim);
+        request();
+      },145);
     }
     request();
   }
@@ -351,67 +307,27 @@ export function mountTour(root) {
     wideShotReady=false;
     w=hero.offsetWidth;h=hero.offsetHeight;
     range=stage.offsetHeight-h;
+    origin=stage.getBoundingClientRect().top+window.scrollY;
     phone=w/h<.93;
-    wide=w>850;
-    previousScroll=scrollY;
-    scrolled();
-    render(playTime);
-  }
-  function jump(id){
-    preview=false;
-    const to=stops[id];
-    // Un plano elegido a mano queda quieto hasta que la persona vuelva a dar play.
-    manual=true;
-    showPlayback(true);
-    scrollMode=false;
-    travelTo=null;
-    if(paused || reduced.matches){playTime=to}
-    else{
-      const leaving=playTime<16 && id===3;
-      const duration=leaving?clamp((to-playTime)*.53,2.6,5.5):clamp(.55+Math.abs(to-playTime)*.115,.65,2.15);
-      travelTo={from:playTime,to,age:0,length:duration};
+    if(range<=1 || reduced.matches){
+      clearTimeout(scrollTimer);
+      current=aim=stops[Math.max(index,0)];
+      render(current);
     }
-    request();
+    scrolled(true);
   }
-  function showPlayback(still){
-    root.classList.toggle('en-espera',still);
-    const label=still?'Reproducir recorrido':'Pausar recorrido';
-    
-    motion.title=label;
-    motion.setAttribute('aria-label',label);
-    motion.dataset.still=String(still);
+  function jump(id,instant=false){
+    if(range<=1 || reduced.matches){
+      current=aim=stops[id];
+      render(current);
+      return;
+    }
+    window.scrollTo({top:origin+positions[id]*range,behavior:instant?'instant':'smooth'});
+    if(instant)scrolled(true);
   }
-  function playback(run){
-    if(!run)playTime=clearFrame(playTime);
-    manual=false;
-    paused=!run;
-    root.classList.toggle('paused',paused);
-    root.classList.toggle('force-motion',run && reduced.matches);
-    showPlayback(!run);
-    scrollMode=false;
-    travelTo=null;
-    last=0;
-    resize();
-  }
-  listen(motion,'click',()=>{
-    if(preview && playTime>=stops[3])playTime=stops[2];
-    playback(paused||scrollMode||manual);
-  });
-  function keepAddress(){
-    if(index!==3 || scrollMode || paused || manual)return;
-    manual=true;
-    playTime=clamp(playTime,18.42,holdEnd-.1);
-    showPlayback(true);
-    request();
-  }
-  listen(mapLink,'focus',keepAddress);
-  listen(mapLink,'pointerdown',keepAddress);
-  listen(reduced,'change',()=>{
-    if(reduced.matches){playTime=0;clock=3;}
-    playback(!reduced.matches);
-  });
+  listen(reduced,'change',resize);
   listen(next,'click',()=>{
-    if(index===3)$('#busqueda').scrollIntoView({behavior:paused?'instant':'smooth'});
+    if(index===3)$('#busqueda').scrollIntoView({behavior:reduced.matches?'instant':'smooth'});
     else jump(index+1);
   });
   deck.forEach((b,i)=>{
@@ -424,11 +340,6 @@ export function mountTour(root) {
       jump(dest);
     });
   });
-  listen(hero,'pointermove',e=>{
-    if(e.pointerType!=='mouse'||!wide||paused)return;
-    targetX=clamp(2*e.clientX/w-1,-1,1);targetY=clamp(2*e.clientY/h-1,-1,1);
-  });
-  listen(hero,'pointerleave',()=>{targetX=targetY=0});
   let touch;
   listen(hero,'touchstart',e=>{
     touch=e.touches.length===1?[e.touches[0].clientX,e.touches[0].clientY]:null;
@@ -440,27 +351,13 @@ export function mountTour(root) {
     if(Math.abs(dx)>55 && Math.abs(dx)>2*Math.abs(dy))jump((index+(dx>0?3:1))%4);
     touch=null;
   },{passive:true});
-  listen(window,'scroll',scrolled,{passive:true});
+  const panorama=$('#panorama');
+  listen(window,'scroll',()=>scrolled(),{passive:true});
   listen(window,'resize',resize);
   listen(document,'visibilitychange',()=>{last=0;request()});
-  dialogs.forEach(el=>listen(el,'close',request));
-  playback(!reduced.matches);
-  if(preview){
-    clock=3;
-    playTime=stops[2];
-    render(playTime);
-  }else if(initialScene!==-1 && scrollY<1){
-    manual=true;
-    clock=3;
-    playTime=stops[initialScene];
-    showPlayback(true);
-    render(playTime);
-  }else if(scrollY>1 && range>1){
-    scrollMode=true;
-    playTime=progress=scrollAim=clearFrame(lerp(4.65,scrollEnd,clamp(scrollY/range)));
-    showPlayback(true);
-    request();
-  }
+  listen(panorama,'close',request);
+  resize();
+  if(initialScene!==-1 && scrollY<1)jump(initialScene,true);
   hero.classList.add('encuadrada');
   // La foto vertical puede cambiar de fuente durante la carga al rotar el celular.
   async function decodeLayer(img){
@@ -475,21 +372,17 @@ export function mountTour(root) {
     ready=true;
     hero.classList.add('ready');
     introTimer=window.setTimeout(()=>hero.classList.add('intro-done'),1700);
-    request();
   }).catch(()=>{
     if(abort.signal.aborted)return;
-    playTime=0;
-    manual=true;
-    scrollMode=false;
-    travelTo=null;
-    render(0);
+    clearTimeout(scrollTimer);
+    current=aim=stops[0];
+    render(current);
     $('#poster').hidden=false;
     hero.classList.add('poster-only');
     stage.style.height='var(--screen)';
     resize();
   });
 
-  const panorama=$('#panorama');
   const photo=$('.full-image',panorama);
   const viewport=$('.panorama-scroll',panorama);
   const zoomLabel=$('.enlarge',panorama);
