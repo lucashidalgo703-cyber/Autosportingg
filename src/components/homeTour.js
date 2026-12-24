@@ -63,7 +63,8 @@ export function mountTour(root) {
   const pullStart=13.33, pullEnd=19.95;
   // Start where the camera begins to move, skipping the old opening hold.
   const stops=[4.3,8.4,11.8,20.2];
-  const positions=[0,.30,.53,.96];
+  // Travel in viewport heights: .78 to the lot, .60 to the grille, 1.47 to the dealership.
+  const positions=[0,.26,.46,.95];
   // Both scrolling and scene buttons use the same reversible camera path.
   function frameAt(fraction){
     const i=positions.findIndex(p=>p>=fraction);
@@ -77,7 +78,11 @@ export function mountTour(root) {
     index=i;
     if(!ready)$('#poster').hidden=i>1;
     if(i!==3 && document.activeElement===mapLink)next.focus({preventScroll:true});
-    shots.forEach((shot,k)=>shot.setAttribute('aria-hidden',String(k!==i)));
+    shots.forEach((shot,k)=>{
+      shot.setAttribute('aria-hidden',String(k!==i));
+      opacity(shot,k===i?1:0);
+    });
+    mapLink.tabIndex=i===3?0:-1;
     deck.forEach((b,k)=>{if(i===k)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')});
     titleText.textContent=i===3?'Explorá por estilo':'Deslizá para explorar';
     next.setAttribute('aria-label',i===3?'Ir a Explorar por estilo':'Avanzar al siguiente plano');
@@ -132,7 +137,10 @@ export function mountTour(root) {
   // En un plano físico la profundidad inversa q es afín en los píxeles de referencia.
   // Al mover la cámara, cada punto se proyecta dividiendo por (1 - avance * q).
   function pullBack(t){
-    const portrait=verticalPlate.matches, u=clamp((t-pullStart)/(pullEnd-pullStart));
+    const portrait=verticalPlate.matches, progress=clamp((t-pullStart)/(pullEnd-pullStart));
+    // Give the reveal more travel where the change in magnification is greatest.
+    // Apply the same curve to the entire shot, including the grille and its reflection.
+    const u=progress-.72*progress*progress*(1-progress);
     const arc=ease(0,1,u+.45*u*(1-u));
     const settle=ease(.14,1,u);
     const fit=portrait?w/940*.486:w/1940;
@@ -238,34 +246,13 @@ export function mountTour(root) {
     opacity(detail,macroAlpha);
     opacity(exitShot,endAlpha);
     css(shadows,'backgroundColor','rgba(0,5,15,'+(.23*macroAlpha+.03*endAlpha).toFixed(3)+')');
-    const i=t<6.3?0:t<10.5?1:t<15.2?2:3;
-    setIndex(i);
-    const weights=[1-ease(5.78,6.47,t),ease(6.18,6.95,t)-ease(9.83,10.49,t),ease(10.46,11.23,t)-ease(13.15,13.94,t),ease(17.18,18.38,t)];
-    const mapActive=weights[3]>.35 && i===3;
-    if(mapLink.tabIndex!==(mapActive?0:-1))mapLink.tabIndex=mapActive?0:-1;
-    shots.forEach((shot,j)=>{
-      const a=weights[j];
-      opacity(shot,a);
-      if(a>0){
-        const sign=(j===0?t<5:t<stops[j])?1:-1;
-        const dy=(1-a)*sign*25;
-        css(shot,'transform','translate3d(0,'+dy.toFixed(2)+'px,0)');
-      }
-    });
+    setIndex(t<6.3?0:t<10.5?1:t<16.95?2:3);
     // Legibility follows the framing, without flattening the paint or lamps.
     hero.style.setProperty('--sombra-macro',macroAlpha.toFixed(3));
     hero.style.setProperty('--sombra-local',endAlpha.toFixed(3));
   }
-  let raf=0,last=0,scrollTimer=0;
+  let raf=0,last=0,velocity=0;
   let current=stops[0],aim=current;
-  // Don't leave a flash, transparent title, or two overlapping details on screen
-  // when a user lifts a finger partway through a transition.
-  function clearFrame(value){
-    for (const [a,b,l,r] of [[5.78,6.96,5.65,7.14],[9.84,11.19,9.72,11.3],[13.4,14.56,13.15,14.74],[17.18,18.38,17.12,18.42]]){
-      if(value>a&&value<b)return value<(a+b)/2?l:r;
-    }
-    return value;
-  }
   // Only render while catching up to an input. An idle page stays on its frame.
   function request(){
     if(!raf && !abort.signal.aborted && !document.hidden && !panorama.open && current!==aim){
@@ -275,9 +262,19 @@ export function mountTour(root) {
   function tick(now){
     raf=0;
     if(document.hidden || panorama.open){last=0;return}
-    const dt=last?Math.min((now-last)/1000,.1):1/60;
-    current=lerp(current,aim,1-Math.exp(-16*dt));
-    if(Math.abs(current-aim)<.003)current=aim;
+    // Analytic critically damped spring. Start a wheel step gently and never
+    // push past a stationary target or pull back to a nearby title.
+    const dt=last?clamp((now-last)/1000,0,.06):1/60;
+    const rate=18, decay=Math.exp(-rate*dt);
+    const gap=current-aim;
+    if(gap*velocity>0)velocity=0;
+    const change=(velocity+rate*gap)*dt;
+    const remaining=(gap+change)*decay;
+    velocity=(velocity-rate*change)*decay;
+    if(Math.abs(remaining)<.001 || remaining*gap<=0){
+      current=aim;
+      velocity=0;
+    }else current=aim+remaining;
     render(current);
     last=current===aim?0:now;
     request();
@@ -286,20 +283,13 @@ export function mountTour(root) {
     const y=Math.max(0,window.scrollY-origin);
     head.classList.toggle('solid',y>range+h*.19);
     if(range<=1 || reduced.matches)return;
-    clearTimeout(scrollTimer);
     aim=frameAt(clamp(y/range));
     if(!instant && y>range+h && current===aim)return;
     if(instant || y>range+h){
-      last=0;
-      current=aim=clearFrame(aim);
+      last=velocity=0;
+      current=aim;
       render(current);
       return;
-    }
-    if(clearFrame(aim)!==aim){
-      scrollTimer=window.setTimeout(()=>{
-        aim=clearFrame(aim);
-        request();
-      },145);
     }
     request();
   }
@@ -310,7 +300,7 @@ export function mountTour(root) {
     origin=stage.getBoundingClientRect().top+window.scrollY;
     phone=w/h<.93;
     if(range<=1 || reduced.matches){
-      clearTimeout(scrollTimer);
+      last=velocity=0;
       current=aim=stops[Math.max(index,0)];
       render(current);
     }
@@ -335,7 +325,7 @@ export function mountTour(root) {
     listen(b,'keydown',e=>{
       if(e.key!=='ArrowLeft' && e.key!=='ArrowRight')return;
       e.preventDefault();
-      const dest=(i+(e.key==='ArrowRight'?1:-1)+deck.length)%deck.length;
+      const dest=clamp(i+(e.key==='ArrowRight'?1:-1),0,deck.length-1);
       deck[dest].focus({preventScroll:true});
       jump(dest);
     });
@@ -348,7 +338,7 @@ export function mountTour(root) {
   listen(hero,'touchend',e=>{
     if(!touch)return;
     const dx=e.changedTouches[0].clientX-touch[0],dy=e.changedTouches[0].clientY-touch[1];
-    if(Math.abs(dx)>55 && Math.abs(dx)>2*Math.abs(dy))jump((index+(dx>0?3:1))%4);
+    if(Math.abs(dx)>55 && Math.abs(dx)>2*Math.abs(dy))jump(clamp(index+(dx>0?-1:1),0,deck.length-1));
     touch=null;
   },{passive:true});
   const panorama=$('#panorama');
@@ -374,7 +364,6 @@ export function mountTour(root) {
     introTimer=window.setTimeout(()=>hero.classList.add('intro-done'),1700);
   }).catch(()=>{
     if(abort.signal.aborted)return;
-    clearTimeout(scrollTimer);
     current=aim=stops[0];
     render(current);
     $('#poster').hidden=false;
@@ -474,7 +463,6 @@ export function mountTour(root) {
   return () => {
     abort.abort();
     cancelAnimationFrame(raf);
-    clearTimeout(scrollTimer);
     clearTimeout(introTimer);
     if (panorama.open) panorama.close();
     group.replaceChildren();

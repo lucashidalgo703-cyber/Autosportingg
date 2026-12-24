@@ -38,7 +38,7 @@ body:has(.as-tour:not(.solid)) .navbar {
 .as-tour dialog[open]{animation:as-tour-rise .38s var(--ease) both}
 @keyframes as-tour-rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
 .as-tour{--bg:#090e16;--red:#ee302b;--accent:#ff4942;--margen:clamp(24px,4.8vw,120px);--bar:clamp(76px,10svh,98px);--screen:100vh;--screen:100svh}
-.as-tour #recorrido{position:relative;height:calc(var(--screen) + 165svh)}
+.as-tour #recorrido{position:relative;height:calc(var(--screen) + 300svh)}
 .as-tour .hero{position:sticky;top:0;height:var(--screen);isolation:isolate;overflow:hidden;background:#030b19;min-height:390px}
 .as-tour #cine, .as-tour #pelicula, .as-tour #patio, .as-tour #retroceso, .as-tour #coches, .as-tour .sombras, .as-tour #poster, .as-tour .titulos{position:absolute;inset:0;pointer-events:none;user-select:none;overflow:hidden}
 .as-tour #cine{z-index:-1}
@@ -64,7 +64,12 @@ body:has(.as-tour:not(.solid)) .navbar {
 .as-tour .sombras{background:linear-gradient(to bottom,#01081870,transparent 37%,transparent 69%,#01051040 80%,#01050dec 100%),radial-gradient(ellipse 74% 68% at 50% 49%,transparent 49%,#0208136b 100%)}
 .as-tour .titulos{color:white;text-align:center}
 .as-tour .toma{position:absolute;inset:0;top:clamp(94px,16.5svh,19svh);display:flex;align-items:center;flex-direction:column;gap:clamp(9px,1.7svh,23px);opacity:0;height:max-content;text-shadow:0 3px 28px #03071677}
-.as-tour .primera{opacity:1}
+/* Let the captions finish fading even when the camera is stopped. */
+.as-tour .toma{transition:opacity .18s ease-out,transform .24s ease-out;transform:translateY(-8px)}
+.as-tour .toma[aria-hidden=false],.as-tour .primera:not([aria-hidden]){
+  opacity:1;transform:none;transition:opacity .32s .15s ease-out,transform .4s .12s var(--ease)
+}
+@media(prefers-reduced-motion:reduce){.as-tour .toma{transition-delay:0s!important}}
 .as-tour .sup{display:flex;align-items:center;justify-content:center;gap:9px;font-size:clamp(.75rem,.9vw,.95rem);font-weight:600;line-height:1.4;letter-spacing:.195em;text-transform:uppercase;color:#f8faff}
 .as-tour .sup svg{width:1.35em;height:1.35em;color:var(--accent);stroke-width:2.4}
 .as-tour .toma h1, .as-tour .toma p{font:700 clamp(3.5rem,min(8.1vw,12.8svh),10.5rem)/.94 Barlow,Impact,Inter,sans-serif;text-transform:uppercase;letter-spacing:-.026em}
