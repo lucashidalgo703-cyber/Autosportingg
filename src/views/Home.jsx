@@ -60,7 +60,7 @@ const Home = () => {
       <Hero />
 
       {/* 2. Categorías */}
-      <CategoryNav cars={cars} />
+      <CategoryNav />
 
       {/* 3. Vehículos Destacados */}
       <motion.section

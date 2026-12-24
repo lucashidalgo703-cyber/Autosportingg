@@ -1,302 +1,115 @@
 "use client";
-import { ArrowRight, Search } from 'lucide-react';
+
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
-import { motion, useScroll, useTransform } from 'framer-motion';
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import Form from 'next/form';
+import { LayoutGrid, MapPin, Maximize, Pause, Play, Search, Tag, X } from 'lucide-react';
+import { mountTour } from './homeTour';
+import './HomeTour.css';
 
-const Hero = () => {
-  const { scrollY } = useScroll();
-  const yBg = useTransform(scrollY, [0, 1000], [0, 400]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const router = useRouter();
-
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    visible: {
-      opacity: 1,
-      transition: { staggerChildren: 0.15, delayChildren: 0.1 }
-    }
-  };
-
-  const itemVariants = {
-    hidden: { opacity: 0, y: 30 },
-    visible: { opacity: 1, y: 0, transition: { duration: 0.8, ease: "easeOut" } }
-  };
-
-  const handleSearch = (e) => {
-    e.preventDefault();
-    if (searchQuery.trim()) {
-      router.push(`/catalogo?q=${encodeURIComponent(searchQuery)}`);
-    } else {
-      router.push('/catalogo');
-    }
-  };
+export default function Hero() {
+  const scope = useRef(null);
+  useEffect(() => mountTour(scope.current), []);
 
   return (
-    <section className="hero">
-      <div className="hero-bg">
-        <motion.div style={{ y: yBg, position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
-          <Image
-            src="/autosporting-hero-v2.jpg"
-            alt="Vehículo premium en AutoSporting"
-            fill
-            className="hero-bg-image object-cover"
-            style={{
-              objectFit: 'cover',
-              objectPosition: '50% 30%'
-            }}
-            priority
-          />
-        </motion.div>
-      </div>
-
-      <div className="hero-overlay-gradient-1"></div>
-      <div className="hero-overlay-gradient-2"></div>
-
-      <div className="container hero-content">
-        <motion.div
-          className="hero-text-wrapper"
-          variants={containerVariants}
-          initial="hidden"
-          animate="visible"
-        >
-
-          <motion.div className="badge-location" variants={itemVariants}>
-            <span className="font-medium">Comodoro Rivadavia</span>
-          </motion.div>
-
-          <motion.div className="mb-6" variants={itemVariants}>
-            <h1 className="hero-title">
-              Tu próximo auto,<br/>con respaldo real
-            </h1>
-            <p className="hero-description">
-              Usados seleccionados y 0km con la garantía, inspección técnica y transparencia que merecés.
-            </p>
-          </motion.div>
-
-          {/* Search Form */}
-          <motion.form onSubmit={handleSearch} className="hero-search-form" variants={itemVariants}>
-            <div className="search-input-wrapper">
-              <Search className="search-icon" size={20} />
-              <input 
-                type="text" 
-                placeholder="Buscar por marca o modelo..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="hero-search-input"
-              />
+    <div className="as-tour" ref={scope}>
+      <section aria-label="Recorrido de AutoSporting" id="recorrido">
+        <div className="hero">
+          <div id="cine" aria-hidden="true">
+            <div id="pelicula">
+              <div id="patio">
+                <div className="set" id="fondo"><img src="/portada/imagenes/playa.webp" alt="" width="1672" height="941" fetchPriority="high" /></div>
+                <div className="set" id="fila-izq"></div>
+                <div className="set" id="fila-der"></div>
+                <div className="set" id="piso"></div>
+                <div id="coches"></div>
+              </div>
+              <div id="retroceso">
+                <div id="exterior"><img src="/portada/imagenes/agencia-pickups-vertical.webp" width="941" height="1672" alt="" /></div>
+                <div id="local"><img src="/portada/imagenes/agencia-pickups.webp" width="1961" height="802" alt="" /></div>
+                <div id="asfalto"></div>
+                <div id="contacto-suelo"></div>
+                <div id="sw4-cuerpo"></div>
+                <div id="sw4-frente"></div>
+              </div>
+              <div className="set" id="detalle">
+                <img src="/portada/imagenes/frente.webp" width="1672" height="941" alt="" />
+                <div id="cromo"></div>
+              </div>
             </div>
-            <button type="submit" className="btn btn-accent btn-search">
-              Buscar
+            <img id="poster" width="1672" height="941" src="/portada/imagenes/flota.webp" alt="" fetchPriority="high" />
+            <div className="sombras"></div>
+          </div>
+          <div className="titulos">
+            <div className="toma primera">
+              <div className="sup"><MapPin aria-hidden="true" />Comodoro Rivadavia</div>
+              <h1 id="titulo">Tu próximo auto</h1>
+            </div>
+            <div className="toma segunda" aria-hidden="true">
+              <div className="sup">AutoSporting</div>
+              <p>Usados y 0 km</p>
+            </div>
+            <div className="toma tercera" aria-hidden="true">
+              <div className="sup">Toyota SW4 GR Sport</div>
+              <p>Cada detalle cuenta</p>
+            </div>
+            <div className="toma cuarta" aria-hidden="true">
+              <div className="sup">
+                <a className="mapa" href="https://www.google.com/maps/search/?api=1&amp;query=AutoSporting+Av.+Roca+116+Comodoro+Rivadavia+Argentina" target="_blank" rel="noopener" tabIndex="-1" aria-label="Cómo llegar a AutoSporting, Av. Roca 116, Comodoro Rivadavia. Abrir en Google Maps">
+                  <MapPin aria-hidden="true" />Av. Roca 116<span>Cómo llegar</span>
+                </a>
+              </div>
+              <p>Vení a conocernos</p>
+            </div>
+          </div>
+          <div className="quick">
+            <Link className="primary" href="/catalogo"><LayoutGrid aria-hidden="true" />Ver catálogo</Link>
+            <Link className="secondary" href="/cotizar"><Tag aria-hidden="true" />Cotizar mi usado</Link>
+          </div>
+          <div className="deck">
+            <button type="button" id="recorrer" aria-label="Avanzar al siguiente plano">
+              <svg className="mouse" viewBox="0 0 24 34"><rect x="2.5" y="1.5" width="19" height="31" rx="9.5"/><path d="M12 9v5"/></svg>
+              <span>Deslizá para explorar</span>
             </button>
-          </motion.form>
+            <div className="controles">
+              <div className="planos" role="group" aria-label="Escenas de la portada">
+                <button type="button" aria-label="Vista panorámica" title="Vista panorámica" aria-current="step"><i></i></button>
+                <button type="button" aria-label="Recorrer la playa" title="Recorrer la playa"><i></i></button>
+                <button type="button" aria-label="Frente de la SW4" title="Frente de la SW4"><i></i></button>
+                <button type="button" aria-label="La agencia" title="La agencia"><i></i></button>
+              </div>
+              <button type="button" aria-label="Pausar recorrido" id="motion" className="icon-btn" title="Pausar recorrido"><Pause aria-hidden="true" /><Play aria-hidden="true" /></button>
+              <button type="button" id="expand" className="icon-btn" aria-label="Ver imagen completa" title="Ver imagen completa" aria-haspopup="dialog"><Maximize aria-hidden="true" /></button>
+            </div>
+          </div>
+        </div>
+      </section>
 
-          {/* CTA Buttons */}
-          <motion.div className="hero-actions" variants={itemVariants}>
-            <Link href="/catalogo" className="btn btn-primary group">
-              <span className="relative z-10 flex items-center justify-center gap-2">
-                Ver Catálogo
-                <ArrowRight size={20} className="transition-transform group-hover:translate-x-1" />
-              </span>
-            </Link>
-            <Link href="/contacto?asunto=Cotizar%20mi%20usado" className="btn btn-hero-outline">
-              <span className="relative z-10 flex items-center justify-center gap-2">
-                Cotizar mi usado
-              </span>
-            </Link>
-          </motion.div>
-        </motion.div>
-      </div>
+      <Form className="search" id="busqueda" role="search" action="/catalogo">
+        <label className="search-field">
+          <Search aria-hidden="true" />
+          <input type="search" name="search" placeholder="Buscar por marca o modelo…"
+            aria-label="Buscar por marca o modelo" autoComplete="off" maxLength={70} />
+        </label>
+        <button className="primary" type="submit">Buscar</button>
+      </Form>
 
-      <style>{`
-        .hero {
-          position: relative;
-          min-height: 500px;
-          height: 85vh;
-          display: flex;
-          align-items: center;
-          margin-top: calc(var(--header-height) * -1);
-          padding-top: var(--header-height);
-          overflow: hidden;
-          background-color: var(--c-carbon);
-        }
-
-        .hero-bg, .hero-bg-image {
-          position: absolute;
-          inset: 0;
-          width: 100%;
-          height: 100%;
-          background-size: cover;
-          background-position: center;
-          z-index: 0;
-        }
-
-        .hero-overlay-gradient-1 {
-            position: absolute;
-            inset: 0;
-            background: linear-gradient(to right, rgba(18, 18, 20, 0.95) 0%, rgba(18, 18, 20, 0.6) 50%, rgba(18, 18, 20, 0.3) 100%);
-            z-index: 1;
-        }
-
-        .hero-overlay-gradient-2 {
-            position: absolute;
-            inset: 0;
-            background: linear-gradient(to top, var(--c-carbon) 0%, transparent 30%);
-            z-index: 1;
-        }
-
-        .hero-content {
-          position: relative;
-          z-index: 10;
-          display: flex;
-          align-items: center; 
-          justify-content: flex-start;
-          padding-top: 2rem;
-          padding-bottom: 2rem;
-        }
-
-        .hero-text-wrapper {
-            display: flex;
-            flex-direction: column;
-            align-items: flex-start;
-            text-align: left;
-            max-width: 800px;
-            width: 100%;
-        }
-
-        .badge-location {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.5rem;
-            padding: 0.4rem 0.8rem;
-            background-color: var(--c-graphite);
-            border: var(--border-thin);
-            border-radius: var(--radius-full); 
-            margin-bottom: var(--space-4); 
-        }
-        
-        .badge-location span {
-             color: var(--c-ivory);
-             font-size: 0.75rem;
-             text-transform: uppercase;
-             letter-spacing: 0.1em;
-             font-weight: 700;
-        }
-
-        .hero-title {
-            font-family: var(--font-title);
-            font-weight: 900; 
-            line-height: 1.1;
-            margin-bottom: var(--space-4);
-            letter-spacing: -0.02em;
-            color: var(--c-ivory);
-            font-size: clamp(3rem, 6vw, 5rem);
-        }
-
-        .hero-description {
-            font-family: var(--font-main);
-            font-size: clamp(1.1rem, 2vw, 1.25rem);
-            color: var(--c-ivory-muted);
-            max-width: 600px;
-            line-height: 1.6;
-        }
-
-        .hero-search-form {
-            display: flex;
-            flex-direction: column;
-            width: 100%;
-            max-width: 500px;
-            gap: var(--space-3);
-            margin-bottom: var(--space-8);
-        }
-
-        @media (min-width: 640px) {
-            .hero-search-form {
-                flex-direction: row;
-            }
-        }
-
-        .search-input-wrapper {
-            position: relative;
-            flex: 1;
-        }
-
-        .search-icon {
-            position: absolute;
-            left: var(--space-4);
-            top: 50%;
-            transform: translateY(-50%);
-            color: var(--c-ivory-muted);
-        }
-
-        .hero-search-input {
-            width: 100%;
-            padding: var(--space-3) var(--space-4) var(--space-3) 3rem;
-            background-color: rgba(255, 255, 255, 0.05);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-radius: var(--radius-md);
-            color: var(--c-ivory);
-            font-family: var(--font-main);
-            font-size: 1rem;
-            transition: all 0.2s ease;
-            backdrop-filter: blur(8px);
-        }
-
-        .hero-search-input:focus {
-            outline: none;
-            border-color: var(--c-ivory);
-            background-color: rgba(255, 255, 255, 0.1);
-        }
-
-        .btn-search {
-            padding-left: var(--space-8);
-            padding-right: var(--space-8);
-        }
-
-        .hero-actions {
-            display: flex;
-            flex-direction: column;
-            gap: 1rem;
-            width: 100%;
-        }
-
-        @media (min-width: 500px) {
-            .hero-actions {
-                flex-direction: row; 
-                width: auto;
-            }
-        }
-
-        .btn-hero-outline {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            padding: var(--space-2) var(--space-4);
-            background-color: transparent;
-            border: 1px solid rgba(255,255,255,0.3);
-            color: var(--c-ivory);
-            font-weight: 500;
-            border-radius: var(--radius-md); 
-            transition: all 0.2s ease;
-        }
-
-        .btn-hero-outline:hover {
-            background-color: var(--c-ivory);
-            color: var(--c-carbon);
-            border-color: var(--c-ivory);
-        }
-
-        @media (max-width: 640px) {
-            .hero { height: auto; min-height: 90vh; padding-bottom: 6rem; }
-            .hero-content { padding-top: 5rem; }
-            .hero-title { font-size: 2.5rem; }
-            .hero-actions { padding-bottom: 2rem; } /* Extra padding for WhatsApp button */
-        }
-      `}</style>
-    </section>
+      <dialog id="panorama" aria-label="Portada completa de AutoSporting">
+        <div className="panorama-wrap">
+          <div className="panorama-tools">
+            <span id="foto-titulo" aria-live="polite">AutoSporting</span>
+            <button type="button" className="icon-btn" aria-label="Cerrar portada"><X aria-hidden="true" /></button>
+          </div>
+          <div className="panorama-scroll">
+            <button type="button" className="full-image" aria-label="Acercar imagen" aria-pressed="false"><img alt="" width="1672" height="941" draggable="false" /></button>
+          </div>
+          <div className="panorama-footer">
+            <div className="miniaturas" role="group" aria-label="Fotos del recorrido"></div>
+            <button type="button" className="enlarge">Ampliar</button>
+          </div>
+          <p className="foto-aviso">Imágenes ilustrativas</p>
+        </div>
+      </dialog>
+    </div>
   );
-};
-
-export default Hero;
+}
