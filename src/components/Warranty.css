@@ -208,3 +208,32 @@
   .as-warranty .caption .model { font-size:clamp(13px,3.7vw,15px); }
   .as-warranty .visit .row { margin-top:18px; }
 }
+
+.as-warranty #w-visual { scroll-margin-top:calc(var(--header-height, 80px) + 10px); }
+.as-warranty .vehicle img.closeup {
+  -webkit-mask-image:none;
+  mask-image:none;
+  object-fit:cover;
+  border-radius:18px;
+  transform:scale(.986);
+  transition:opacity .35s ease, transform .43s ease-out;
+}
+.as-warranty .vehicle img.closeup.on { transform:scale(1); }
+.as-warranty .vehicle.inspecting { overflow:hidden;border-radius:18px; }
+.as-warranty .return-car {
+  position:absolute;left:18px;top:18px;display:inline-flex;align-items:center;
+  background:#090a0edb;color:#fff;border:1px solid #fff6;border-radius:32px;
+  font-weight:700;font-size:14px;min-height:44px;padding:8px 17px;gap:9px;
+  box-shadow:0 2px 16px #0004;backdrop-filter:blur(10px);
+}
+.as-warranty .return-car:hover {background:#15161a}
+.as-warranty .return-car .ico {width:18px;height:18px}
+@media(min-width:871px){
+  .as-warranty .vehicle img.closeup { inset:5%; width:90%; height:90%; }
+  .as-warranty .return-car {top:calc(5% + 14px);left:calc(5% + 14px);}
+}
+@media(max-width:600px){
+  .as-warranty .return-car {top:10px;left:10px;min-height:39px;font-size:12px;padding:6px 12px}
+  .as-warranty .vehicle img.closeup { inset:4%; width:92%; height:92%; }
+  .as-warranty .return-car {top:calc(4% + 9px);left:calc(4% + 9px);}
+}

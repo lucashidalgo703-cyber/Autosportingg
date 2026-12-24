@@ -1,5 +1,5 @@
 "use client";
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import './Warranty.css';
 
 const cars = [
@@ -114,6 +114,11 @@ const parts = [
     "Verificamos el dominio, las patentes, las infracciones y las inhibiciones. Nuestra gestoría se ocupa de la transferencia."
   ]
 ];
+const inspections = [
+  ['motor', 'Control de aceite con la varilla del motor'],
+  ['frenos', 'Disco de freno delantero, pinza y suspensión con la rueda desmontada'],
+  ['diagnostico', 'Escáner conectado al sistema electrónico del vehículo']
+];
 const whatsapp = text => 'https://wa.me/5492974045378?text=' + encodeURIComponent(text);
 
 function Icon({name}) {
@@ -123,6 +128,8 @@ function Icon({name}) {
 export default function Warranty() {
   const [model, setModel] = useState(0);
   const [active, setActive] = useState(0);
+  const [detail, setDetail] = useState(false);
+  const stage = useRef(null);
   const [trade, setTrade] = useState(false);
   const [finance, setFinance] = useState(false);
   const car = cars[model];
@@ -134,13 +141,39 @@ export default function Warranty() {
   const message = 'Hola, AutoSporting. ' + phrase;
   const consultation = 'Hola, AutoSporting. ¿Qué cobertura y qué plazo de garantía ofrecen para el modelo ' + car.name + '?';
 
+  function showInspection(i, fromCar = false) {
+    setActive(i);
+    setDetail(i < inspections.length);
+    if(fromCar && i < inspections.length) {
+      document.getElementById('w-tab'+i)?.focus({ preventScroll:true });
+    }
+    const region = stage.current;
+    if (!region || !window.matchMedia('(max-width:870px)').matches) return;
+    const bounds = region.getBoundingClientRect();
+    if (bounds.top < 74 || bounds.bottom > window.innerHeight) {
+      const reduced = window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+      region.scrollIntoView({ block:'start', behavior:reduced?'instant':'smooth' });
+    }
+  }
+
+  function backToCar() {
+    setDetail(false);
+    document.getElementById('w-tab'+active)?.focus({preventScroll:true});
+  }
+
+  function step(delta) {
+    if(detail) setActive((active+delta+inspections.length)%inspections.length);
+    else setModel((model+delta+cars.length)%cars.length);
+  }
+
   function selectControl(event, i, prefix) {
     const jumps = { ArrowLeft: i-1, ArrowUp: i-1, ArrowRight: i+1, ArrowDown: i+1, Home: 0, End: parts.length-1 };
     if(!Object.hasOwn(jumps, event.key)) return;
     event.preventDefault();
     const next = (jumps[event.key]+parts.length) % parts.length;
     document.getElementById(prefix + next)?.focus({preventScroll:true});
-    setActive(next);
+    if(prefix==='w-pin') setActive(next);
+    else showInspection(next);
   }
 
   return (
@@ -161,18 +194,18 @@ export default function Warranty() {
       <symbol id="w-map" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></symbol>
       </defs></svg>
 
-      <section id="garantia" aria-labelledby="w-title">
+      <section id="garantia" aria-labelledby="w-title" onKeyDown={e=>{if(detail && e.key==='Escape') backToCar()}}>
       <div className="wrap intro">
       <div className="headline">
       <div className="kicker">Antes de la entrega</div>
       <h2 className="w-title" id="w-title">Nuestra garantía <span>de confianza</span></h2>
-      <p className="copy">Cada usado pasa por el taller antes de publicarse. Tocá los puntos del auto para ver qué revisamos.</p>
+      <p className="copy">Cada usado pasa por el taller antes de publicarse. Tocá los puntos del auto o elegí un control para ver el detalle.</p>
       </div>
       <div className="choices" role="group" aria-label="Controles previos a la entrega">
       {parts.map(([icon, title, description], i) => (
           <div className="option" key={icon}>
             <button id={'w-tab'+i} type="button" aria-expanded={active===i}
-              aria-disabled={active===i} aria-controls={'w-part'+i} onClick={()=>setActive(i)}
+              aria-controls={'w-part'+i+' w-visual'} onClick={()=>detail && active===i ? backToCar() : showInspection(i)}
               onKeyDown={e=>selectControl(e,i,'w-tab')}>
               <Icon name={icon} />{title}<i className="open" aria-hidden="true" />
             </button>
@@ -182,25 +215,39 @@ export default function Warranty() {
           </div>
         ))}
       </div>
-      <figure className="stage">
-      <div className="vehicle">
+      <figure className="stage" id="w-visual" ref={stage}>
+      <div className={detail?"vehicle inspecting":"vehicle"}>
       {cars.map((vehicle,i)=>(
           <img key={vehicle.slug} src={'/portada/imagenes/galeria-'+vehicle.slug+'.webp'}
-            width="766" height="510" alt={vehicle.name} className={model===i?'on':''} aria-hidden={model!==i} />
+            width="766" height="510" alt={vehicle.name} className={!detail && model===i?'on':''} aria-hidden={detail || model!==i} />
         ))}
-      {parts.map(([icon,title],i)=>(
+      {inspections.map(([slug,description],i)=>(
+          <img key={slug} className={detail && active===i?'closeup on':'closeup'}
+            src={'/portada/imagenes/control-'+slug+'.webp'} loading="lazy"
+            alt={description} aria-hidden={!detail || active!==i} />
+        ))}
+      {detail && (
+        <button className="return-car" type="button" onClick={backToCar}>
+          <Icon name="back" /> Volver al auto
+        </button>
+      )}
+      {!detail && parts.map(([icon,title],i)=>(
           <button className="pin" id={'w-pin'+i} type="button" key={icon}
             aria-pressed={active===i} aria-controls={'w-part'+i} title={title}
             aria-label={'Ver control de '+title.toLowerCase()}
             style={{left:(100*car.coords[i][0]/766)+'%', top:(100*car.coords[i][1]/510)+'%'}}
-            onClick={()=>setActive(i)} onKeyDown={e=>selectControl(e,i,'w-pin')}>
+            onClick={()=>showInspection(i,true)} onKeyDown={e=>selectControl(e,i,'w-pin')}>
             <i><Icon name="plus" /></i>
           </button>
         ))}
       </div>
       <figcaption className="caption row split">
-      <div><div className="model" id="model" aria-live="polite">{car.name}</div><p>Imagen ilustrativa · <span id="label">{parts[active][1]}</span></p></div>
-      <div className="row actions"><button className="round" type="button" onClick={()=>setModel((model+cars.length-1)%cars.length)} aria-label="Ver vehículo anterior"><Icon name="back" /></button><button className="round" type="button" onClick={()=>setModel((model+1)%cars.length)} aria-label="Ver vehículo siguiente"><Icon name="arrow" /></button></div>
+      <div><div className="model" id="model" aria-live="polite">{detail?parts[active][1]:car.name}</div>
+        <p>Imagen ilustrativa · <span id="label">{detail?'Control en taller':parts[active][1]}</span></p></div>
+      <div className="row actions">
+        <button className="round" type="button" onClick={()=>step(-1)} aria-label={detail?'Ver control anterior':'Ver vehículo anterior'}><Icon name="back" /></button>
+        <button className="round" type="button" onClick={()=>step(1)} aria-label={detail?'Ver control siguiente':'Ver vehículo siguiente'}><Icon name="arrow" /></button>
+      </div>
       </figcaption>
       </figure>
       </div>
