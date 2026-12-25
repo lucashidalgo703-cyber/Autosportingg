@@ -291,12 +291,14 @@ export const helpRegistry = [
             { title: 'Ver detalles', body: 'Hacé clic en una venta para ver montos exactos, comisiones y autos involucrados.' },
             { title: 'Varias permutas', body: 'En la ficha de la venta, entrá a Operación y buscá Condiciones comerciales. En Vehículos en permuta tocá Agregar vehículo, completá sus datos y guardalo. Usá Agregar otro vehículo para cargar más unidades; el total y el saldo se actualizan al guardar. Podés editar cada permuta por separado.' },
             { title: 'Entrega y permutas en distintas monedas', body: 'Conservá la moneda original de cada entrega y vehículo. En Dólar de toma (ARS por 1 USD) indicá cuántos pesos tomás por dólar, por ejemplo 1300. Una entrega de USD 12.000 equivale entonces a ARS 15.600.000. Podés cargar la cotización al editar las condiciones o junto con una permuta; se guarda y convierte los importes para calcular el saldo.' },
+            { title: 'Anular una venta', body: 'En la ficha elegí Anular Venta, indicá el motivo y tocá Confirmar Anulación. Si la unidad no tiene otra venta vigente, vuelve a Disponible y se incorpora al listado y los totales de Stock; una reserva vigente la mantiene Reservada. Volvé a Stock o recargá esa pantalla para consultar el resultado.' },
             { title: 'Auditoría', body: 'Revisá qué usuario modificó el precio o cambió los estados de la operación.' }
         ],
         tips: [
-            'Las ventas eliminadas quedan registradas por seguridad en el historial de auditoría.'
+            'Las ventas eliminadas quedan registradas por seguridad en el historial de auditoría.',
+            'Anular la venta conserva los movimientos de dinero, cuotas y permutas recibidas. Sus ajustes se gestionan por separado; si hay movimientos o cuotas, la anulación requiere administración.'
         ],
-        keywords: ['operaciones', 'boletos', 'facturacion', 'ingresos', 'permutas', 'condiciones comerciales']
+        keywords: ['operaciones', 'boletos', 'facturacion', 'ingresos', 'permutas', 'condiciones comerciales', 'anular venta', 'stock']
     },
     {
         id: 'mis-ventas',
