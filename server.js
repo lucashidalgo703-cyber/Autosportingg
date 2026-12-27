@@ -5058,6 +5058,7 @@ const stripVehicleCostFields = (vehicleObj) => {
     delete copy.purchasePrice;
     delete copy.purchaseCurrency;
     delete copy.expenses;
+    delete copy.auditLog;
     delete copy.tradeInOrigin;
     delete copy.resolvedTradeInOrigin;
     delete copy.investor;

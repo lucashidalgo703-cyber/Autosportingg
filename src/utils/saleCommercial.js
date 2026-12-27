@@ -389,6 +389,11 @@ export const computeSaleProfit = ({
             : targetCurrency;
     }
 
+    const usesCommissionSettings = commissionAmount == null;
+    const sellerCommission = usesCommissionSettings ? computeCommissionAmount(agreedPrice, commissionSettings?.sellerPct) : 0;
+    const sharedSellerCommission = usesCommissionSettings && commissionSettings?.isSplit
+        ? computeCommissionAmount(agreedPrice, commissionSettings.consignationPct)
+        : 0;
     const commConv = toTargetCurrency(rawCommAmt, rawCommCur);
     const commissionComparable = commConv.ok;
     if (!commConv.ok) {
@@ -416,7 +421,9 @@ export const computeSaleProfit = ({
     const profitBeforeCommission = calculable
         ? roundMoney(agreedPrice - acquisitionCost - vehicleExpensesTotal - saleExpensesTotal)
         : null;
-    const resolvedCommissionAmount = commConv.ok ? commConv.amount : rawCommAmt;
+    const resolvedCommissionAmount = commConv.ok
+        ? roundMoney(commConv.amount + sellerCommission + sharedSellerCommission)
+        : null;
     const netProfit = calculable
         ? roundMoney(profitBeforeCommission - resolvedCommissionAmount)
         : null;
@@ -448,6 +455,8 @@ export const computeSaleProfit = ({
         totalExpenses,
         profitBeforeCommission,
         commissionAmount: resolvedCommissionAmount,
+        sellerCommission,
+        sharedSellerCommission,
         rawCommissionAmount: rawCommAmt,
         rawCommissionCurrency: rawCommCur,
         commissionMode: isPercentMode ? 'percent' : 'fixed',

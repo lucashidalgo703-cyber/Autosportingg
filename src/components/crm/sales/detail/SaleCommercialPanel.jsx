@@ -241,16 +241,18 @@ export default function SaleCommercialPanel({ sale, onSave, onTradeInsUpdate, re
         || (sale.tradeIns || []).some(item => Number(item.estimatedValue) > 0 && item.currency !== liveCurrency);
 
     const vehicleObj = sale.vehicleId && typeof sale.vehicleId === 'object' ? sale.vehicleId : null;
-    const liveProfit = computeSaleProfit({
+    const stockExpenses = vehicleObj?.expenses || [];
+    const costHistory = (vehicleObj?.auditLog || []).filter(entry =>
+        entry.changeType === 'correccion_precio' || entry.changeType === 'gasto_adicional' || entry.action === 'COSTO_COMPRA'
+    );
+    const liveProfit = (!isEditing && sale.profitability?.currency ? sale.profitability : null) || computeSaleProfit({
         salePrice: livePrice,
         saleCurrency: liveCurrency,
         vehicle: vehicleObj,
         legacyTradeInOrigin: vehicleObj?.resolvedTradeInOrigin || null,
-        vehicleExpenses: vehicleObj?.expenses || [],
+        vehicleExpenses: stockExpenses,
         saleExpenses: isEditing ? editForm.saleExpenses : (sale.saleExpenses || []),
-        commissionSettings: isEditing ? editForm.commissionSettings : sale.commissionSettings,
-        commissionAmount: liveCommission.amount,
-        commissionCurrency: liveCommission.currency,
+        commissionSettings: isEditing ? { ...sale.commissionSettings, ...editForm.commissionSettings } : sale.commissionSettings,
         exchangeRate: activeExchangeRate
     });
 
@@ -1076,34 +1078,14 @@ export default function SaleCommercialPanel({ sale, onSave, onTradeInsUpdate, re
                     )}
 
                     {!isEditing && (
-                        sale.commissionSettings?.mode === 'percent' ? (
-                            <div className="flex flex-col gap-1 text-xs">
-                                <div className="flex justify-between">
-                                    <span className="text-crm-fg-muted">Porcentaje</span>
-                                    <span className="font-bold text-crm-fg">{String(sale.commissionSettings.percent ?? 0).replace('.', ',')}%</span>
-                                </div>
-                                <div className="flex justify-between">
-                                    <span className="text-crm-fg-muted">Base (precio total pactado)</span>
-                                    <span className="font-bold text-crm-fg">{formatMoney(sale.salePrice || 0, sale.saleCurrency || 'ARS')}</span>
-                                </div>
-                                <div className="flex justify-between border-t border-crm-border pt-1">
-                                    <span className="text-crm-fg-muted">Importe de comisión</span>
-                                    <span className="text-sm font-bold text-crm-fg">{formatMoney(sale.commissionSettings.extraAmount, sale.commissionSettings.extraCurrency || sale.saleCurrency)}</span>
-                                </div>
-                            </div>
-                        ) : (
-                            <div className="text-right mt-1">
-                                <span className="text-sm font-bold text-crm-fg">
-                                    {sale.commissionSettings?.extraAmount > 0
-                                        ? formatMoney(sale.commissionSettings.extraAmount, sale.commissionSettings.extraCurrency)
-                                        : 'Sin comisión'
-                                    }
-                                </span>
-                                {sale.commissionSettings?.extraAmount > 0 && (
-                                    <span className="block text-[10px] text-crm-fg-muted">Importe fijo</span>
-                                )}
-                            </div>
-                        )
+                        <div className="space-y-1 text-right text-xs">
+                            {liveProfit.sellerCommission > 0 && <div>Comisión del vendedor: {formatMoney(liveProfit.sellerCommission, liveProfit.currency)}</div>}
+                            {liveProfit.sharedSellerCommission > 0 && <div>Comisión del segundo vendedor: {formatMoney(liveProfit.sharedSellerCommission, liveProfit.currency)}</div>}
+                            {liveProfit.rawCommissionAmount > 0 && <div>Comisión adicional: {formatMoney(liveProfit.rawCommissionAmount, liveProfit.rawCommissionCurrency)}</div>}
+                            <div className="font-bold">{liveProfit.commissionComparable
+                                ? (liveProfit.commissionAmount > 0 ? `Total: ${formatMoney(liveProfit.commissionAmount, liveProfit.currency)}` : 'Sin comisión registrada')
+                                : 'Total pendiente de conversión'}</div>
+                        </div>
                     )}
                 </div>
 
@@ -1307,6 +1289,27 @@ export default function SaleCommercialPanel({ sale, onSave, onTradeInsUpdate, re
                                         : `− ${formatMoney(liveProfit.vehicleExpensesTotal, liveProfit.currency)}`}
                                 </span>
                             </div>
+                            {(stockExpenses.length > 0 || costHistory.length > 0) && (
+                                <details className="rounded-lg border border-white/10 px-2 py-1">
+                                    <summary className="cursor-pointer">Detalle de gastos y correcciones de Stock</summary>
+                                    {stockExpenses.map((expense, index) => (
+                                        <div key={expense._id || index} className="mt-1">
+                                            <strong>{expense.concept}</strong> · {formatMoney(expense.amount, expense.currency || liveProfit.rawAcquisitionCurrency || liveProfit.currency)}
+                                            {expense.date && <span> · {new Date(expense.date).toLocaleDateString('es-AR')}</span>}
+                                            {expense.note && <div>{expense.note}</div>}
+                                        </div>
+                                    ))}
+                                    {costHistory.map((entry, index) => (
+                                        <div key={entry._id || index} className="mt-2">
+                                            <strong>{entry.changeType === 'gasto_adicional' ? 'Registro de gasto adicional' : 'Corrección del costo base'}</strong>
+                                            {entry.date && <span> · {new Date(entry.date).toLocaleDateString('es-AR')}</span>}
+                                            <div>{entry.details || [entry.oldValue, entry.newValue].filter(value => typeof value === 'string' || typeof value === 'number').join(' → ')}</div>
+                                            {!entry.details && entry.justification && <div>{entry.justification}</div>}
+                                        </div>
+                                    ))}
+                                    {costHistory.length > 0 && <p>El historial muestra los cambios registrados. La compra/toma y los gastos de Stock se descuentan una sola vez.</p>}
+                                </details>
+                            )}
                             <div className="flex justify-between">
                                 <span>− Gastos comerciales</span>
                                 <span className="font-bold text-white">
