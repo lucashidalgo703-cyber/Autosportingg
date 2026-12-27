@@ -101,6 +101,7 @@ export default function SaleCommercialPanel({ sale, onSave, onTradeInsUpdate, re
     const { user } = useAuth();
     const [isEditing, setIsEditing] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
+    const [quickExpense, setQuickExpense] = useState(null);
     const [isEditingTradeIn, setIsEditingTradeIn] = useState(false);
     const [planCancel, setPlanCancel] = useState(null); // { preview, reason, busy }
 
@@ -256,6 +257,26 @@ export default function SaleCommercialPanel({ sale, onSave, onTradeInsUpdate, re
         exchangeRate: activeExchangeRate
     });
 
+    const handleQuickExpenseSave = async () => {
+        if (!onSave || isSaving || !quickExpense) return;
+        const description = quickExpense.description.trim();
+        const amount = Number(quickExpense.amount);
+        if (!description || !Number.isFinite(amount) || amount <= 0) {
+            toast.error('Ingresá un concepto y un importe mayor que cero.');
+            return;
+        }
+        setIsSaving(true);
+        try {
+            await onSave({ appendSaleExpense: { ...quickExpense, description, amount } });
+            setQuickExpense(null);
+            toast.success('Gasto agregado a la venta');
+        } catch (error) {
+            toast.error(error.message || 'No se pudo guardar el gasto.');
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
     const handleSaveClick = async () => {
         if (!onSave || isSaving) return;
         const isFinanced = editForm.paymentMethod?.toLowerCase() === 'financiado';
@@ -402,7 +423,7 @@ export default function SaleCommercialPanel({ sale, onSave, onTradeInsUpdate, re
                     <DollarSign size={16} className="text-emerald-300" />
                     <h3 className="m-0 text-sm font-bold uppercase tracking-[0.08em] text-crm-fg">Condiciones Comerciales</h3>
                 </div>
-                {canEdit && !isEditing && !isEditingTradeIn && (
+                {canEdit && !isEditing && !isEditingTradeIn && !quickExpense && (
                     <button
                         onClick={handleEditClick}
                         className="flex items-center gap-2 rounded-lg border border-crm-border-strong bg-crm-bg px-3 py-1.5 text-xs font-bold text-crm-fg transition-colors hover:bg-crm-surface-raised"
@@ -1093,6 +1114,14 @@ export default function SaleCommercialPanel({ sale, onSave, onTradeInsUpdate, re
                 <div className="rounded-xl border border-crm-border bg-crm-surface-raised p-3">
                     <div className="mb-2 flex items-center justify-between">
                         <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-crm-fg-muted">Gastos de Venta</span>
+                        {canEdit && !isEditing && !quickExpense && (
+                            <button type="button" onClick={() => setQuickExpense({
+                                description: 'Verificación policial', amount: '', currency: sale.saleCurrency || 'ARS',
+                                paidBy: 'agency', status: 'Pendiente', _id: crypto.randomUUID().replaceAll('-', '').slice(0, 24)
+                            })} className="flex items-center gap-1 text-xs font-bold text-crm-fg hover:text-white">
+                                <Plus size={14} /> Agregar gasto
+                            </button>
+                        )}
                         {isEditing && (
                             <button
                                 type="button"
@@ -1108,6 +1137,46 @@ export default function SaleCommercialPanel({ sale, onSave, onTradeInsUpdate, re
                         )}
                     </div>
                     
+                    {quickExpense && (
+                        <fieldset disabled={isSaving} className="mb-3 space-y-2 rounded-lg border border-crm-border bg-crm-surface p-3">
+                            <label className="block text-xs">
+                                Concepto
+                                <CrmSelect value={quickExpense.description === 'Verificación policial' ? 'verification' : 'other'}
+                                    onChange={event => setQuickExpense({ ...quickExpense, description: event.target.value === 'verification' ? 'Verificación policial' : '' })}>
+                                    <option value="verification">Verificación policial</option>
+                                    <option value="other">Otro</option>
+                                </CrmSelect>
+                            </label>
+                            {quickExpense.description !== 'Verificación policial' && (
+                                <CrmInput aria-label="Descripción del gasto" value={quickExpense.description}
+                                    onChange={event => setQuickExpense({ ...quickExpense, description: event.target.value })} />
+                            )}
+                            <div className="grid grid-cols-2 gap-2">
+                                <label className="text-xs">Importe
+                                    <CrmInput type="number" min="0.01" step="0.01" value={quickExpense.amount}
+                                        onChange={event => setQuickExpense({ ...quickExpense, amount: event.target.value })} />
+                                </label>
+                                <label className="text-xs">Moneda
+                                    <CrmSelect value={quickExpense.currency} onChange={event => setQuickExpense({ ...quickExpense, currency: event.target.value })}>
+                                        <option value="ARS">ARS</option><option value="USD">USD</option>
+                                    </CrmSelect>
+                                </label>
+                            </div>
+                            <label className="block text-xs">Quién lo paga
+                                <CrmSelect value={quickExpense.paidBy} onChange={event => setQuickExpense({ ...quickExpense, paidBy: event.target.value })}>
+                                    <option value="agency">AutoSporting</option>
+                                    {liveProfit.investorPercentage > 0 && <option value="investor">Socio / inversor</option>}
+                                    {liveProfit.investorPercentage > 0 && <option value="shared">Compartido según participación</option>}
+                                </CrmSelect>
+                            </label>
+                            <div className="flex justify-end gap-3 text-xs">
+                                <button type="button" onClick={() => setQuickExpense(null)}>Cancelar</button>
+                                <button type="button" onClick={handleQuickExpenseSave} className="rounded bg-crm-red px-3 py-2 font-bold text-white">
+                                    {isSaving ? 'Guardando…' : 'Guardar gasto'}
+                                </button>
+                            </div>
+                        </fieldset>
+                    )}
                     {!isEditing ? (
                         <div className="flex flex-col gap-2">
                             {sale.saleExpenses?.length > 0 ? (
@@ -1118,6 +1187,7 @@ export default function SaleCommercialPanel({ sale, onSave, onTradeInsUpdate, re
                                             <span className={`text-[10px] font-bold uppercase ${exp.status === 'Pagado' ? 'text-emerald-400' : exp.status === 'En Proceso' ? 'text-blue-400' : 'text-crm-red'}`}>
                                                 {exp.status}
                                             </span>
+                                            {exp.paidBy && <span className="text-xs text-crm-fg-muted">{{ agency: 'AutoSporting', investor: 'Socio / inversor', shared: 'Compartido según participación' }[exp.paidBy]}</span>}
                                         </div>
                                         <span className="text-sm font-bold text-crm-fg-muted">
                                             {formatMoney(exp.amount, exp.currency)}

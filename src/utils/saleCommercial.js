@@ -333,6 +333,8 @@ export const computeSaleProfit = ({
         ? saleExpenses
         : (Array.isArray(expenses) ? expenses : []);
     let saleExpensesTotal = 0;
+    let agencyPaidSaleExpenses = 0;
+    let investorPaidSaleExpenses = 0;
     let excludedSaleExpensesCount = 0;
 
     for (const exp of rawSaleExpenses) {
@@ -353,6 +355,8 @@ export const computeSaleProfit = ({
         const conv = toTargetCurrency(amt, expCur);
         if (conv.ok) {
             saleExpensesTotal = roundMoney(saleExpensesTotal + conv.amount);
+            if (exp.paidBy === 'agency') agencyPaidSaleExpenses = roundMoney(agencyPaidSaleExpenses + conv.amount);
+            if (exp.paidBy === 'investor') investorPaidSaleExpenses = roundMoney(investorPaidSaleExpenses + conv.amount);
             if (conv.converted) usedExchangeRateOnExpenses = true;
         } else {
             excludedSaleExpensesCount += 1;
@@ -428,7 +432,7 @@ export const computeSaleProfit = ({
         ? roundMoney(profitBeforeCommission - resolvedCommissionAmount)
         : null;
     const investorProfitShare = calculable
-        ? roundMoney((netProfit * cleanInvestorPct) / 100)
+        ? roundMoney(((netProfit + agencyPaidSaleExpenses + investorPaidSaleExpenses) * cleanInvestorPct) / 100 - investorPaidSaleExpenses)
         : null;
     const agencyNetProfit = calculable
         ? roundMoney(netProfit - investorProfitShare)

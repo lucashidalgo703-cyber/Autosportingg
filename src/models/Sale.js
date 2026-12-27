@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 
 const saleExpenseSchema = new mongoose.Schema({
     description: { type: String, required: true },
+    paidBy: { type: String, enum: ['agency', 'investor', 'shared'] },
     amount: { type: Number, required: true },
     currency: { type: String, enum: ['ARS', 'USD'], default: 'ARS' },
     status: { type: String, enum: ['Pendiente', 'En Proceso', 'Pagado'], default: 'Pendiente' },

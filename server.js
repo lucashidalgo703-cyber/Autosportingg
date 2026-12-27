@@ -6382,6 +6382,32 @@ app.post('/api/admin/sales/:id/trade-ins/:tradeInIndex/create-stock-car', authen
 app.patch('/api/admin/sales/:id', authenticateToken, requirePermission(PERMISSIONS.VENTAS_WRITE), async (req, res) => {
     try {
         await connectDB();
+        if (req.body.appendSaleExpense !== undefined) {
+            const input = req.body.appendSaleExpense;
+            const description = typeof input?.description === 'string' ? input.description.trim() : '';
+            const amount = roundMoney(Number(input?.amount));
+            if (!/^[0-9a-f]{24}$/.test(input?._id || '') || !description || !Number.isFinite(Number(input?.amount)) || amount <= 0 ||
+                !['ARS', 'USD'].includes(input.currency) || !['agency', 'investor', 'shared'].includes(input.paidBy)) {
+                return res.status(400).json({ message: 'Revisá el concepto, importe, moneda y quién paga el gasto.' });
+            }
+            const expenseId = new mongoose.Types.ObjectId(input._id);
+            const scope = { _id: req.params.id, ...sellerScope(req.user), status: { $ne: 'cancelada' } };
+            const expense = { _id: expenseId, description, amount, currency: input.currency, paidBy: input.paidBy, status: 'Pendiente' };
+            const update = await Sale.updateOne({ ...scope, 'saleExpenses._id': { $ne: expenseId } }, {
+                $push: {
+                    saleExpenses: expense,
+                    saleAuditLog: {
+                        action: 'GASTO_AGREGADO', field: 'saleExpenses', newValue: expense,
+                        details: 'Gasto agregado desde Condiciones Comerciales', user: req.user?.username || 'Admin', source: 'CRM_V2'
+                    }
+                }
+            }, { runValidators: true });
+            if (!update.matchedCount && !await Sale.exists({ ...scope, 'saleExpenses._id': expenseId })) {
+                return res.status(404).json({ message: 'La venta no está disponible para agregar gastos.' });
+            }
+            return res.json(await buildPopulatedSaleResponse(req.params.id, req.user));
+        }
+
         const {
             status,
             paymentMethod,
