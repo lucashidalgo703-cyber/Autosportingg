@@ -1290,25 +1290,28 @@ export default function SaleCommercialPanel({ sale, onSave, onTradeInsUpdate, re
                                 </span>
                             </div>
                             {(stockExpenses.length > 0 || costHistory.length > 0) && (
-                                <details className="rounded-lg border border-white/10 px-2 py-1">
-                                    <summary className="cursor-pointer">Detalle de gastos y correcciones de Stock</summary>
+                                <div className="space-y-2 border-l border-white/15 pl-3 text-[11px]">
                                     {stockExpenses.map((expense, index) => (
-                                        <div key={expense._id || index} className="mt-1">
-                                            <strong>{expense.concept}</strong> · {formatMoney(expense.amount, expense.currency || liveProfit.rawAcquisitionCurrency || liveProfit.currency)}
-                                            {expense.date && <span> · {new Date(expense.date).toLocaleDateString('es-AR')}</span>}
+                                        <div key={expense._id || index}>
+                                            <div className="font-bold text-white">{formatMoney(expense.amount, expense.currency || liveProfit.rawAcquisitionCurrency || liveProfit.currency)}</div>
+                                            <div>{expense.concept}{expense.date && <span> · {new Date(expense.date).toLocaleDateString('es-AR')}</span>}</div>
                                             {expense.note && <div>{expense.note}</div>}
                                         </div>
                                     ))}
-                                    {costHistory.map((entry, index) => (
-                                        <div key={entry._id || index} className="mt-2">
-                                            <strong>{entry.changeType === 'gasto_adicional' ? 'Registro de gasto adicional' : 'Corrección del costo base'}</strong>
-                                            {entry.date && <span> · {new Date(entry.date).toLocaleDateString('es-AR')}</span>}
-                                            <div>{entry.details || [entry.oldValue, entry.newValue].filter(value => typeof value === 'string' || typeof value === 'number').join(' → ')}</div>
-                                            {!entry.details && entry.justification && <div>{entry.justification}</div>}
-                                        </div>
-                                    ))}
-                                    {costHistory.length > 0 && <p>El historial muestra los cambios registrados. La compra/toma y los gastos de Stock se descuentan una sola vez.</p>}
-                                </details>
+                                    {costHistory.map((entry, index) => {
+                                        const values = [entry.oldValue, entry.newValue].filter(value => typeof value === 'string' || typeof value === 'number');
+                                        return (
+                                            <div key={entry._id || index}>
+                                                {values.length > 0 && <div className="font-bold text-white">{values.join(' → ')}</div>}
+                                                <div>
+                                                    {entry.changeType === 'gasto_adicional' ? 'Registro de gasto adicional' : 'Corrección del costo base'}
+                                                    {entry.date && <span> · {new Date(entry.date).toLocaleDateString('es-AR')}</span>}
+                                                </div>
+                                                {(entry.justification || entry.details) && <div>{entry.justification || entry.details}</div>}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
                             )}
                             <div className="flex justify-between">
                                 <span>− Gastos comerciales</span>
