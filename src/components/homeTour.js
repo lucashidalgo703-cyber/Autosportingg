@@ -20,7 +20,9 @@ export function mountTour(root) {
   const gauss=(x,s)=>Math.exp(-x*x/(s*s));
   const css=(node,key,val)=>{if(node.style[key]!==val) node.style[key]=val};
   const opacity=(node,n)=>css(node,'opacity',String(Math.round(clamp(n)*1000)/1000));
-  const place=(el,x,y,s)=>css(el,'transform','translate3d('+x.toFixed(2)+'px,'+y.toFixed(2)+'px,0) scale('+s.toFixed(6)+')');
+  // Photos and car cutouts only move in 2D. Forcing a separate 3D surface
+  // for each one can leave stale raster tiles during Android touch scrolling.
+  const place=(el,x,y,s)=>css(el,'transform','translate('+x.toFixed(2)+'px,'+y.toFixed(2)+'px) scale('+s.toFixed(6)+')');
   const create=(parent,cls,x=0,y=0)=>{
     const el=document.createElement('div');
     el.className=cls;

@@ -39,9 +39,11 @@ body:has(.as-tour:not(.solid)) .navbar {
 @keyframes as-tour-rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
 .as-tour{--bg:#090e16;--red:#ee302b;--accent:#ff4942;--margen:clamp(24px,4.8vw,120px);--bar:clamp(76px,10svh,98px);--screen:100vh;--screen:100svh}
 .as-tour #recorrido{position:relative;height:calc(var(--screen) + 300svh)}
-.as-tour .hero{position:sticky;top:0;height:var(--screen);isolation:isolate;overflow:hidden;background:#030b19;min-height:390px}
-.as-tour #cine, .as-tour #pelicula, .as-tour #patio, .as-tour #retroceso, .as-tour #coches, .as-tour .sombras, .as-tour #poster, .as-tour .titulos{position:absolute;inset:0;pointer-events:none;user-select:none;overflow:hidden}
-.as-tour #cine{z-index:-1}
+.as-tour .hero{position:sticky;top:0;height:var(--screen);isolation:isolate;overflow:hidden;overflow:clip;background:#030b19;min-height:390px}
+.as-tour #cine, .as-tour #pelicula, .as-tour #patio, .as-tour #retroceso, .as-tour #coches, .as-tour .sombras, .as-tour #poster, .as-tour .titulos{position:absolute;inset:0;pointer-events:none;user-select:none}
+/* Clip once at the stationary camera. Nested scroll clips on moving layers
+   can discard image tiles while Chrome Android updates its browser bars. */
+.as-tour #cine{z-index:-1;overflow:hidden;overflow:clip}
 .as-tour #poster{height:100%;width:100%;object-fit:cover;object-position:center;transition:opacity .35s}
 .as-tour .ready #poster{opacity:0}
 .as-tour #pelicula{background:linear-gradient(#030a15,#07162c 42%,#0a1420 60%,#02060f)}
@@ -54,7 +56,6 @@ body:has(.as-tour:not(.solid)) .navbar {
 .as-tour #fila-izq{clip-path:polygon(0 15%,50% 57.4%,0 63.7%)}
 .as-tour #fila-der{clip-path:polygon(100% 15%,50% 57.4%,100% 63.7%)}
 .as-tour #piso{clip-path:polygon(0 63.4%,50% 57.2%,100% 63.4%,100% 100%,0 100%);mask-image:linear-gradient(black 89%,transparent)}
-.as-tour .unidad{will-change:transform;contain:layout style}
 .as-tour .silueta{background:url(/portada/imagenes/flota.webp) center/cover no-repeat}
 .as-tour .sombra{background:radial-gradient(ellipse,rgba(0,2,6,.99) 15%,rgba(0,2,8,.86) 40%,rgba(0,1,7,.52) 54%,transparent 72%)}
 .as-tour .luces, .as-tour .haz, .as-tour .reflejo{transform:translate(-50%,-50%);mix-blend-mode:screen}
@@ -226,7 +227,6 @@ body:has(.as-tour:not(.solid)) .navbar {
   background:linear-gradient(#030a15,#07162c 42%,#0a1420 60%,#02060f);
   /* El borde izquierdo debe quedar transparente también abajo, en vertical. */
   mask-image:linear-gradient(101deg,transparent 20svh,#000 calc(20svh + 19vw));
-  will-change:transform;
 }
 .as-tour #retroceso{visibility:hidden}
 .as-tour #retroceso.activo{visibility:visible}
