@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { RefreshCw, Landmark } from 'lucide-react';
 
+// Keep the entrance within the container's 1.25rem horizontal padding.
 const FinancingTradeIn = () => {
   return (
     <section className="finance-tradein section-padding">
@@ -11,8 +12,8 @@ const FinancingTradeIn = () => {
           
           <motion.div 
             className="finance-card"
-            initial={{ opacity: 0, x: -30 }}
-            whileInView={{ opacity: 1, x: 0 }}
+            initial={{ opacity: 0, x: '-1rem' }}
+            whileInView={{ opacity: 1, x: '0rem' }}
             transition={{ duration: 0.5 }}
             viewport={{ once: true }}
           >
@@ -30,8 +31,8 @@ const FinancingTradeIn = () => {
 
           <motion.div 
             className="finance-card"
-            initial={{ opacity: 0, x: 30 }}
-            whileInView={{ opacity: 1, x: 0 }}
+            initial={{ opacity: 0, x: '1rem' }}
+            whileInView={{ opacity: 1, x: '0rem' }}
             transition={{ duration: 0.5, delay: 0.2 }}
             viewport={{ once: true }}
           >
@@ -77,7 +78,7 @@ const FinancingTradeIn = () => {
           display: flex;
           flex-direction: column;
           align-items: flex-start;
-          transition: all 0.3s ease;
+          transition: border-color 0.3s ease, box-shadow 0.3s ease;
           box-shadow: var(--shadow-sm);
         }
 
