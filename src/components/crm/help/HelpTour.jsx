@@ -116,13 +116,13 @@ export default function HelpTour() {
     const step = tourData[currentStep];
 
     return (
-        <div className="fixed bottom-6 right-6 z-50 w-80 rounded-xl bg-crm-surface border border-crm-border shadow-2xl overflow-hidden animate-in fade-in slide-in-from-bottom-4">
+        <div className="fixed bottom-[calc(5.25rem+var(--safe-bottom,0px))] right-3 z-50 w-80 max-w-[calc(100%-1.5rem)] md:bottom-6 md:right-6 max-h-[calc(100dvh-6.25rem-var(--safe-bottom,0px)-var(--safe-top,0px))] rounded-xl bg-crm-surface border border-crm-border shadow-2xl overflow-y-auto animate-in fade-in slide-in-from-bottom-4">
             <div className="bg-crm-red p-4 flex items-center justify-between">
                 <div className="flex items-center gap-2 text-white">
                     <Map size={20} />
                     <span className="font-bold text-sm">Tour: {userRole.toUpperCase()}</span>
                 </div>
-                <button onClick={handleClose} className="text-white/80 hover:text-white transition-colors">
+                <button type="button" aria-label="Cerrar recorrido" onClick={handleClose} className="flex h-11 w-11 items-center justify-center text-white/80 hover:text-white transition-colors">
                     <X size={18} />
                 </button>
             </div>

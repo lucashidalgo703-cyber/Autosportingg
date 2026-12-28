@@ -12,7 +12,7 @@ let passed = 0;
 const ok = message => { passed++; console.log('ok - ' + message); };
 const contexts = [];
 async function newPage(viewport) {
-    const context = await browser.newContext({ viewport }); contexts.push(context);
+    const context = await browser.newContext({ viewport, hasTouch: viewport.width < 768 }); contexts.push(context);
     await context.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
     const page = await context.newPage();
     page.on('pageerror', error => console.error('Browser page error:', error.message));
@@ -103,6 +103,29 @@ try {
     await desktop.screenshot({ path: path.join(output, 'stock-computadora.png') });
     const mobile = await newPage({ width: 390, height: 844 });
     const mobileToken = await login(mobile);
+    await goto(mobile, '/admin');
+    const viewPicker = mobile.getByRole('group', { name: 'Vistas del dashboard' });
+    const waitForDashboard = async label => {
+        await mobile.waitForFunction(expected => {
+            const panel = document.getElementById('dashboard-metricas');
+            const title = document.getElementById('dashboard-vista-actual');
+            if (document.activeElement !== panel || title?.textContent !== expected) return false;
+            const { top, bottom } = title.getBoundingClientRect();
+            return top >= 0 && bottom <= window.innerHeight && window.scrollY > 0;
+        }, label);
+    };
+    for (const label of ['Dashboard general', 'Dashboard general', 'Cockpit CEO']) {
+        const button = viewPicker.getByRole('button', { name: label, exact: true });
+        await button.tap();
+        await waitForDashboard(label);
+        assert.equal(await button.getAttribute('aria-pressed'), 'true');
+        await mobile.getByRole('link', { name: 'Cambiar vista', exact: true }).tap();
+        await mobile.waitForFunction(() => document.getElementById('dashboard-vistas').getBoundingClientRect().bottom < window.innerHeight);
+    }
+    await mobile.locator('nav a[href="/admin"]').tap();
+    await waitForDashboard('Cockpit CEO');
+    ok('Dashboard móvil: cambio de vista, toque repetido y acceso inferior llevan a las métricas');
+
     await goto(mobile, '/admin/stock');
     await mobile.getByRole('searchbox', { name: 'Buscar en el inventario disponible' }).fill('QA001AA');
     const card = mobile.locator(`article[data-stock-vehicle="${fixtures.cars[0].id}"]`);

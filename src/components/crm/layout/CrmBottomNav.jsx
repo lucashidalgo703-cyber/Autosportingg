@@ -1,5 +1,6 @@
 "use client";
 import Link from 'next/link';
+import { handleCurrentDashboardClick } from '../../../utils/dashboardNavigation';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '../../../context/AuthContext';
 import { canAccessCrmPath, isSalesRole } from '../../../utils/adminPermissions';
@@ -35,6 +36,7 @@ export default function CrmBottomNav({ isHidden = false }) {
                     <Link
                         key={item.path}
                         href={item.path}
+                        onClick={isActive && item.path === '/admin' ? handleCurrentDashboardClick : undefined}
                         className={`relative flex min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 text-[10px] font-semibold no-underline transition-colors ${
                             isActive ? 'text-crm-red' : 'text-crm-fg-muted hover:text-crm-fg'
                         }`}

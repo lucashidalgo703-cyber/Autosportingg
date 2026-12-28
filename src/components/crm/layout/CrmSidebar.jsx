@@ -1,5 +1,6 @@
 "use client";
 import Link from 'next/link';
+import { handleCurrentDashboardClick } from '../../../utils/dashboardNavigation';
 import { usePathname } from 'next/navigation';
 import { X, Wrench } from 'lucide-react';
 import { useState, useEffect } from 'react';
@@ -264,7 +265,10 @@ export default function CrmSidebar({ isOpen, onClose }) {
                                         key={item.name}
                                         href={item.path}
                                         prefetch={item.prefetch === false ? false : undefined}
-                                        onClick={closeMenu}
+                                        onClick={(event) => {
+                                            closeMenu();
+                                            if (isActive && item.path === '/admin') handleCurrentDashboardClick(event);
+                                        }}
                                         title={isDesktopCollapsed ? item.name : undefined}
                                         style={{ textDecoration: 'none' }}
                                         className={`${baseItemClasses} ${isActive ? activeClasses : inactiveClasses} ${isDesktopCollapsed ? 'justify-center px-0' : ''}`}
