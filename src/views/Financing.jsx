@@ -75,8 +75,8 @@ const Financing = () => {
                         {/* Crédito Prendario Bancario */}
                         <motion.div 
                             className="finance-card"
-                            initial={{ opacity: 0, x: -30 }}
-                            whileInView={{ opacity: 1, x: 0 }}
+                            initial={{ opacity: 0, x: '-0.75rem' }}
+                            whileInView={{ opacity: 1, x: '0rem' }}
                             viewport={{ once: true }}
                         >
                             <div className="finance-icon bg-blue-900/30 text-blue-400">
@@ -97,8 +97,8 @@ const Financing = () => {
                         {/* Financiación Propia */}
                         <motion.div 
                             className="finance-card"
-                            initial={{ opacity: 0, x: 30 }}
-                            whileInView={{ opacity: 1, x: 0 }}
+                            initial={{ opacity: 0, x: '0.75rem' }}
+                            whileInView={{ opacity: 1, x: '0rem' }}
                             viewport={{ once: true }}
                         >
                             <div className="finance-icon bg-[var(--c-accent-red)]/20 text-[var(--c-accent-red)]">
@@ -308,6 +308,7 @@ const Financing = () => {
                 }
 
                 .req-item p {
+                    overflow-wrap: anywhere;
                     color: var(--c-ivory-muted);
                     font-size: 0.9rem;
                     line-height: 1.5;
@@ -323,14 +324,20 @@ const Financing = () => {
 
                 .simulator-grid {
                     display: grid;
-                    md:grid-cols-2;
+                    grid-template-columns: minmax(0, 1fr);
                     gap: var(--space-8);
                 }
 
                 @media (min-width: 768px) {
                     .simulator-grid {
-                        grid-template-columns: 1fr 1fr;
+                        grid-template-columns: repeat(2, minmax(0, 1fr));
                     }
+                }
+
+                /* Size amounts against the usable width of each column. */
+                .simulator-controls, .simulator-result {
+                    min-width: 0;
+                    container-type: inline-size;
                 }
 
                 .simulator-controls {
@@ -356,7 +363,8 @@ const Financing = () => {
                 }
 
                 .current-val {
-                    font-size: 2rem;
+                    font-size: 1.5rem;
+                    font-size: clamp(1.25rem, 12cqi, 2rem);
                     font-weight: 900;
                     color: var(--c-ivory);
                     font-family: var(--font-title);
@@ -439,12 +447,24 @@ const Financing = () => {
                 }
 
                 .result-value {
-                    font-size: 3rem;
+                    font-size: 1.75rem;
+                    font-size: clamp(1.25rem, 13cqi, 3rem);
                     font-weight: 900;
                     color: var(--c-accent-red);
                     font-family: var(--font-title);
                     margin-bottom: var(--space-4);
                     line-height: 1;
+                }
+
+                @media (max-width: 480px) {
+                    .simulator-section, .simulator-result {
+                        padding: var(--space-4);
+                    }
+
+                    .simulator-section .btn {
+                        max-width: 100%;
+                        padding-inline: var(--space-4);
+                    }
                 }
 
                 .result-suffix {
