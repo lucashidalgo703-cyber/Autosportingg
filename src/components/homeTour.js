@@ -14,7 +14,6 @@ export function mountTour(root) {
   const patio=$('#patio'), sky=$('#fondo'), floor=$('#piso'), left=$('#fila-izq'), right=$('#fila-der');
   const detail=$('#detalle'), local=$('#local'), shadows=$('.sombras'), shade=$('.velo');
   const exitShot=$('#retroceso'), skyTall=$('#exterior'), closeUp=$('#primer-plano');
-  const verticalPlate=matchMedia('(max-aspect-ratio:93/100)');
   const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
   const lerp=(a,b,t)=>a+(b-a)*t;
   const ease=(a,b,x)=>{let u=clamp((x-a)/(b-a));return u*u*(3-2*u)};
@@ -108,6 +107,11 @@ export function mountTour(root) {
     const dist=offset*.92+.065;
     plane(left,-1/3500,0,plateF,cx,vy,dist,boom,rail);
     plane(right,1/3500,0,plateF,cx,vy,dist,boom,rail);
+    // Clip in source coordinates before projecting. Once the camera moves
+    // over the pavement, its bottom edge passes behind the camera; leaving
+    // it in the layer flips the texture across the sky on mobile renderers.
+    const bottom=dist>0?Math.min(941,540+239*.98/dist):941;
+    css(floor,'clipPath','polygon(0 63.4%,50% 57.2%,100% 63.4%,100% '+bottom.toFixed(2)+'px,0 '+bottom.toFixed(2)+'px)');
     plane(floor,0,1/239,plateF,cx,vy,dist,boom,rail);
     const sideScale=1.31/Math.max(.24,1.31-offset);
     const sSide=sideScale*S*(phone?.79:1);
@@ -139,7 +143,7 @@ export function mountTour(root) {
   function pullBack(t){
     const u=clamp((t-pullStart)/(pullEnd-pullStart));
     const sweep=ease(.025,.49,u);
-    const portrait=verticalPlate.matches;
+    const portrait=phone;
     if(sweep>0){
       // A single camera for all cars, shadows and reflections. On phones
       // use the tall shot for the sky and pavement behind the sharper plate.
@@ -246,10 +250,16 @@ export function mountTour(root) {
     request();
   }
   function resize(){
+    const width=hero.offsetWidth,height=hero.offsetHeight;
+    const nextRange=stage.offsetHeight-height;
+    const nextOrigin=stage.getBoundingClientRect().top+window.scrollY;
+    // Mobile browser chrome can emit resize without changing this 100svh
+    // stage. Keep the in-flight camera rather than snapping to its target.
+    if(width===w && height===h && nextRange===range && nextOrigin===origin)return;
     wideShotReady=false;
-    w=hero.offsetWidth;h=hero.offsetHeight;
-    range=stage.offsetHeight-h;
-    origin=stage.getBoundingClientRect().top+window.scrollY;
+    w=width;h=height;
+    range=nextRange;
+    origin=nextOrigin;
     phone=w/h<.93;
     if(range<=1 || reduced.matches){
       last=velocity=0;
