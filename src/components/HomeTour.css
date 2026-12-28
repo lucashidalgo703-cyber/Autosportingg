@@ -48,7 +48,7 @@ body:has(.as-tour:not(.solid)) .navbar {
 .as-tour .set, .as-tour .unidad, .as-tour .silueta, .as-tour .luces, .as-tour .haz, .as-tour .reflejo, .as-tour .sombra{position:absolute;top:0;left:0;transform-origin:0 0;pointer-events:none}
 .as-tour .set, .as-tour .unidad, .as-tour .silueta{width:1672px;height:941px}
 .as-tour .set img{width:100%;height:100%;max-width:none;display:block}
-.as-tour #retroceso, .as-tour #detalle{opacity:0}
+.as-tour #detalle{opacity:0}
 .as-tour #fondo, .as-tour #detalle{mask-image:linear-gradient(transparent,#000 7%,#000 92%,transparent)}
 .as-tour #fila-izq, .as-tour #fila-der, .as-tour #piso{background:url(/portada/imagenes/playa.webp) center/cover no-repeat}
 .as-tour #fila-izq{clip-path:polygon(0 15%,50% 57.4%,0 63.7%)}
@@ -61,6 +61,7 @@ body:has(.as-tour:not(.solid)) .navbar {
 .as-tour .luces{width:180px;height:120px;background:radial-gradient(ellipse,#fff 1%,#e3fcffe8 5%,#93d2ff8a 13%,#5baafb3a 27%,#467dff10 49%,transparent 71%)}
 .as-tour .haz{width:275px;height:6px;background:radial-gradient(ellipse,#fff 0%,#c7f2ffa8 15%,#6eacff3d 38%,transparent 71%)}
 .as-tour .reflejo{width:115px;height:450px;background:radial-gradient(ellipse,#f9ffff90 0%,#b9e5ff57 17%,#92bbff1c 42%,transparent 70%)}
+.as-tour .velo{position:absolute;inset:0;background:#00050f;opacity:0;pointer-events:none}
 .as-tour .sombras{background:linear-gradient(to bottom,#01081870,transparent 37%,transparent 69%,#01051040 80%,#01050dec 100%),radial-gradient(ellipse 74% 68% at 50% 49%,transparent 49%,#0208136b 100%)}
 .as-tour .titulos{color:white;text-align:center}
 .as-tour .toma{position:absolute;inset:0;top:clamp(94px,16.5svh,19svh);display:flex;align-items:center;flex-direction:column;gap:clamp(9px,1.7svh,23px);opacity:0;height:max-content;text-shadow:0 3px 28px #03071677}
@@ -217,8 +218,17 @@ body:has(.as-tour:not(.solid)) .navbar {
   .as-tour .quick{left:45%}
 }
 
-/* Planos de la toma final. Las coordenadas están en la imagen maestra 1961 × 802. */
-.as-tour #detalle{mask-composite:intersect}
+/* Máscara fija. Desplazar su contenedor permite revelar la agencia sin
+   repintar un gradiente, desenfocar ni mezclar dos parrillas completas. */
+.as-tour #primer-plano{position:absolute;inset:0;pointer-events:none}
+.as-tour #primer-plano.revelando{
+  width:calc(120% + 25svh);
+  background:linear-gradient(#030a15,#07162c 42%,#0a1420 60%,#02060f);
+  mask-image:linear-gradient(102deg,transparent,#000 11%);
+  will-change:transform;
+}
+.as-tour #retroceso{visibility:hidden}
+.as-tour #retroceso.activo{visibility:visible}
 .as-tour #retroceso>div{
   position:absolute;left:0;top:0;width:1961px;height:802px;
   transform-origin:0 0;pointer-events:none;
@@ -227,29 +237,6 @@ body:has(.as-tour:not(.solid)) .navbar {
 .as-tour #local{mask-image:linear-gradient(transparent,#000 12%,#000 93%,transparent)}
 .as-tour #retroceso #exterior{
   width:941px;height:1672px;mask-image:linear-gradient(transparent,#000 12%,#000 91%,transparent)
-}
-.as-tour #asfalto, .as-tour #sw4-cuerpo, .as-tour #sw4-frente{background:url(/portada/imagenes/agencia-pickups.webp) no-repeat}
-.as-tour #asfalto{mask-image:linear-gradient(transparent 73.8%,#000 87%,#000 92%,transparent);
-  clip-path:polygon(0 73%,54% 73%,56% 91%,90% 91%,91% 73%,100% 73%,100% 100%,0 100%)}
-.as-tour #retroceso #contacto-suelo{
-  width:870px;height:155px;
-  background:radial-gradient(ellipse 405px 45px at 430px 74px,rgba(0,0,3,.82) 14%,rgba(4,3,9,.53) 56%,transparent 96%),
-    radial-gradient(ellipse 170px 26px at 464px 97px,rgba(0,0,3,.88),transparent 82%),
-    radial-gradient(ellipse 139px 19px at 191px 81px,rgba(0,0,4,.87),transparent 80%);
-}
-.as-tour #retroceso #sw4-frente{
-  width:378px;height:399px;background-position:-1070px -340px;
-  clip-path:path("M 376 12 L 346 15 Q 310 11 290 23 L 268 30 246 43 197 87 Q 184 82 169 93 L 169 100 182 99 172 108 Q 113 113 56 144 L 40 150 33 161 30 175 12 190 11 215 12 257 5 265 10 283 4 293 29 303 Q 34 367 79 376 Q 140 384 165 329 L 237 331 247 323 308 328 Q 318 383 369 394 L 376 394 Z");
-}
-.as-tour #retroceso #sw4-cuerpo{
-  width:338px;height:399px;background-position:-1440px -340px;
-  clip-path:path("M 3 12 L 75 11 Q 95 2 136 8 L 208 20 271 36 274 41 271 51 302 109 319 127 324 148 321 160 329 219 331 246 316 261 314 291 306 294 Q 298 364 250 351 Q 216 343 213 301 L 84 317 Q 67 400 3 394 Z");
-}
-.as-tour #cromo{
-  position:absolute;top:276px;left:735px;width:207px;height:161px;border-radius:50%;
-  background:linear-gradient(109deg,transparent 33%,#d2e5ff20 44%,#fff9 50%,#fff1 56%,transparent 70%);
-  mask-image:radial-gradient(ellipse,#0000 46%,#000 63%,#000 80%,transparent 92%);
-  opacity:0;pointer-events:none;
 }
 .as-tour #panorama{--ratio:1.777;--alto:calc(96dvh - 158px);width:min(95vw,1961px,var(--alto) * var(--ratio));
   max-height:99dvh;border:0;background:transparent;box-shadow:none;border-radius:0;overflow:visible}

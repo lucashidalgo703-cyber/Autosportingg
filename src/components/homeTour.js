@@ -12,9 +12,8 @@ export function mountTour(root) {
   const deck=$$('.planos button'), shots=$$('.toma'), next=$('#recorrer');
   const titleText=$('#recorrer span'), head=root;
   const patio=$('#patio'), sky=$('#fondo'), floor=$('#piso'), left=$('#fila-izq'), right=$('#fila-der');
-  const detail=$('#detalle'), local=$('#local'), shadows=$('.sombras');
-  const exitShot=$('#retroceso'), skyTall=$('#exterior'), ground=$('#asfalto');
-  const grille=$('#sw4-frente'), body=$('#sw4-cuerpo'), contact=$('#contacto-suelo'), chrome=$('#cromo');
+  const detail=$('#detalle'), local=$('#local'), shadows=$('.sombras'), shade=$('.velo');
+  const exitShot=$('#retroceso'), skyTall=$('#exterior'), closeUp=$('#primer-plano');
   const verticalPlate=matchMedia('(max-aspect-ratio:93/100)');
   const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
   const lerp=(a,b,t)=>a+(b-a)*t;
@@ -133,106 +132,58 @@ export function mountTour(root) {
     opacity(toyota.reflections,.68+.07*breath);
     return {badgeX,badgeY,mainScale};
   }
-  // Proyección de cámara. El emblema es la referencia común entre las dos ópticas.
-  // En un plano físico la profundidad inversa q es afín en los píxeles de referencia.
-  // Al mover la cámara, cada punto se proyecta dividiendo por (1 - avance * q).
-  function pullBack(t){
-    const portrait=verticalPlate.matches, progress=clamp((t-pullStart)/(pullEnd-pullStart));
-    // Give the reveal more travel where the change in magnification is greatest.
-    // Apply the same curve to the entire shot, including the grille and its reflection.
-    const u=progress-.72*progress*progress*(1-progress);
-    const arc=ease(0,1,u+.45*u*(1-u));
-    const settle=ease(.14,1,u);
-    const fit=portrait?w/940*.486:w/1940;
-    const endX=portrait?w*.5+(583-470)*w/940:clamp(w*.7-1410*fit,w-1961*fit,0)+1197*fit;
-    const endY=portrait?h*.572-18*w/940:h*.58-11*fit;
-    const nearSize=Math.max(w/1590,h/920)*(1.04+.22*ease(10.7,13.55,pullStart));
-    const badgeRatio=4.96;
-    const magnification=Math.pow(nearSize*badgeRatio/fit,1-arc);
-    const zoom=fit*magnification;
-    // Al frenar, igualar las proyecciones antes de ocultar el primer plano.
-    const depthTravel=1-ease(.58,.91,u);
-    const dolly=.56*(1-1/magnification)*depthTravel;
-    const focal=zoom*(1-dolly);
-    const lateral=53*(1-arc)*depthTravel, elevation=32*(1-arc)*depthTravel;
-    const sway=Math.sin(Math.PI*u)*(1-u);
-    const arcOffset=(portrait?.105:.155)+.09*(1-ease(.16,.46,u));
-    const ax=lerp(w*.5,endX,settle)-w*arcOffset*sway;
-    const ay=lerp(h*(.493+.066*ease(10.7,13.55,pullStart)),endY,settle)-h*.067*sway;
-
-    function project(el,depth,dx=0,dy=0,unit=1,originX=0,originY=0){
-      const X=originX-1197,Y=originY-514;
-      if(dolly===0 || (dx===0 && dy===0 && depth===1)){
-        place(el,ax+zoom*X,ay+zoom*Y,unit*zoom);
-        return;
-      }
-      const q=depth+dx*X+dy*Y, wx=-dolly*dx*unit,wy=-dolly*dy*unit, w0=1-dolly*q;
-      const fx=focal*unit;
-      const matrix=[
-        fx*(1-lateral*dx)+ax*wx,-fx*elevation*dx+ay*wx,0,wx,
-        -fx*lateral*dy+ax*wy,fx*(1-elevation*dy)+ay*wy,0,wy,
-        0,0,1,0,
-        ax*w0+focal*(X+lateral*(1-q)),ay*w0+focal*(Y+elevation*(1-q)),0,w0
-      ];
-      css(el,'transform','matrix3d('+matrix.join(',')+')');
-    }
-
-    // El mismo plano general de alta resolución se usa también en vertical.
-    // La toma vertical prolonga el cielo y el piso por fuera de su encuadre.
-    const depth=.605, slope=.000052;
-    const extension=portrait && u>.11;
-    opacity(skyTall,extension?1:0);
-    if(extension)project(skyTall,depth,slope,0,1/.486,-1/.486,-722/.486);
-    project(local,depth,slope);
-    const moving=1-ease(.91,1,u);
-    const floorVisible=ease(.04,.17,u)*(1-ease(.73,.93,u));
-    opacity(local,portrait?moving:1);
-    if(moving>0){
-      const roadSlope=.0028;
-      if(floorVisible>0)project(ground,depth-78*roadSlope,slope,roadSlope);
-      if(floorVisible>0)project(contact,1,0,0,1,970,635);
-      project(grille,1,0,0,1,1070,340);
-      // La cara lateral se aleja de la cámara a partir del guardabarros.
-      const sideSlope=-.00043;
-      project(body,1-(1444-1197)*sideSlope,sideSlope,0,1,1440,340);
-    }
-    opacity(ground,floorVisible*.88);
-    opacity(contact,floorVisible*.92);
-    opacity(grille,moving);
-    opacity(body,moving);
-
-    // Reencuadrar el detalle del cromado sobre el óvalo sin un corte a blanco.
-    if(u>.54)return 0;
-    const yaw=ease(.004,.185,u);
-    const k=zoom/badgeRatio, z=-.000224*yaw;
-    const X=837,Y=355, q=1-X*z;
-    const d=k*(1+.078*yaw), tilt=-.026*k*yaw;
-    const m=[k+ax*z,tilt+ay*z,0,z,0,d,0,0,0,0,1,0,ax*q-X*k,ay*q-Y*d-X*tilt,0,q];
-    css(detail,'transform','matrix3d('+m.join(',')+')');
-    // Mantener nítido el emblema mientras los extremos del capó salen del campo.
-    const handoff=ease(.178,.54,u);
-    const edge=1-ease(.016,.171,u);
-    const inner=9+55*edge,outer=19+107*edge;
-    css(detail,'maskImage','linear-gradient(transparent,#000 7%,#000 92%,transparent),radial-gradient(ellipse at 50.06% 37.73%,black '+inner+'%,transparent '+outer+'%)');
-    css(detail,'filter',u<.215?'blur('+(1.9*gauss(u-.105,.045)).toFixed(2)+'px) saturate('+(1-.4*yaw).toFixed(2)+')':'saturate(.6)');
-    opacity(chrome,.47*gauss(u-.22,.04));
-    return 1-handoff;
-  }
+  // Keep both photographs near their native resolution. The badge on the
+  // wide shot is only ~40 px across, so matching its scale to the close-up
+  // would blow up the entire 1961 px photo by a factor of five or more.
   let wideShotReady=false;
+  function pullBack(t){
+    const u=clamp((t-pullStart)/(pullEnd-pullStart));
+    const sweep=ease(.025,.49,u);
+    const portrait=verticalPlate.matches;
+    if(sweep>0){
+      // A single camera for all cars, shadows and reflections. On phones
+      // use the tall shot for the sky and pavement behind the sharper plate.
+      const fit=portrait?w*.486/940:w/1940;
+      const endX=portrait?w*.5+113*w/940:clamp(w*.7-1410*fit,w-1961*fit,0)+1197*fit;
+      const endY=portrait?h*.572-18*w/940:h*.58-11*fit;
+      const travel=ease(.04,1,u);
+      const start=Math.max(fit,Math.min(1.6,Math.max(w/1060,h/710)));
+      const zoom=fit*Math.pow(start/fit,1-travel);
+      const ax=lerp(w*.5,endX,travel)-w*.084*Math.sin(Math.PI*travel);
+      const ay=lerp(h*.54,endY,travel)-h*.045*Math.sin(Math.PI*travel);
+      const x=ax-1197*zoom, y=ay-514*zoom;
+      const wide=portrait?1-ease(.87,1,u):1;
+      opacity(skyTall,portrait?1:0);
+      opacity(local,wide);
+      if(portrait)place(skyTall,x-zoom/.486,y-722*zoom/.486,zoom/.486);
+      if(wide>0)place(local,x,y,zoom);
+    }
+    if(sweep<1){
+      const push=ease(10.7,13.55,pullStart);
+      const k=Math.max(w/1590,h/920)*lerp(1.04+.22*push,1.04,sweep);
+      const x=w*(.5-.055*sweep), y=h*(.493+.066*push-.063*sweep);
+      // Counter-translate the close-up under a fixed, feathered edge.
+      // The extra width covers the slanted mask at all aspect ratios.
+      const edge=sweep>0?lerp(-.2*w-.25*h,w,sweep):0;
+      place(closeUp,edge,0,1);
+      place(detail,x-837*k-edge,y-355*k,k);
+    }
+    return 1-sweep;
+  }
   function render(t){
     const introOpacity=1-ease(10.03,10.57,t);
     const pulling=t>=pullStart;
-    const endAlpha=ease(pullStart,pullStart+.42,t);
     const macroAlpha=pulling?(wideShotReady && t>=pullEnd?0:pullBack(t)):ease(10.03,10.57,t);
+    const endAlpha=pulling?1-macroAlpha:0;
     wideShotReady=t>=pullEnd;
     css(patio,'visibility',introOpacity>.001?'visible':'hidden');
     let alignment;
     if(introOpacity>.001)alignment=fleet(t);
     opacity(patio,introOpacity);
+    closeUp.classList.toggle('revelando',endAlpha>0 && endAlpha<1);
+    exitShot.classList.toggle('activo',endAlpha>0);
+    if(!pulling)css(closeUp,'transform','');
     if(!pulling && macroAlpha>0){
-      css(detail,'maskImage','');
-      css(detail,'filter','');
-      opacity(chrome,0);
       const scale=Math.max(w/1590,h/920);
       const settle=ease(10.03,10.57,t), push=ease(10.7,13.55,t);
       const k=scale*(1.04+.22*push);
@@ -243,13 +194,12 @@ export function mountTour(root) {
       const y=alignment?lerp(alignment.badgeY,targetY,settle):targetY;
       place(detail,x-837*s,y-355*s,s);
     }
-    opacity(detail,macroAlpha);
-    opacity(exitShot,endAlpha);
-    css(shadows,'backgroundColor','rgba(0,5,15,'+(.23*macroAlpha+.03*endAlpha).toFixed(3)+')');
+    opacity(detail,pulling?Number(macroAlpha>0):macroAlpha);
+    opacity(shade,.23*macroAlpha+.03*endAlpha);
     setIndex(t<6.3?0:t<10.5?1:t<16.95?2:3);
     // Legibility follows the framing, without flattening the paint or lamps.
-    hero.style.setProperty('--sombra-macro',macroAlpha.toFixed(3));
-    hero.style.setProperty('--sombra-local',endAlpha.toFixed(3));
+    shadows.style.setProperty('--sombra-macro',macroAlpha.toFixed(3));
+    shadows.style.setProperty('--sombra-local',endAlpha.toFixed(3));
   }
   let raf=0,last=0,velocity=0;
   let current=stops[0],aim=current;

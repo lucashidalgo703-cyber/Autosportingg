@@ -27,17 +27,15 @@ export default function Hero() {
               <div id="retroceso">
                 <div id="exterior"><img src="/portada/imagenes/agencia-pickups-vertical.webp" width="941" height="1672" alt="" /></div>
                 <div id="local"><img src="/portada/imagenes/agencia-pickups.webp" width="1961" height="802" alt="" /></div>
-                <div id="asfalto"></div>
-                <div id="contacto-suelo"></div>
-                <div id="sw4-cuerpo"></div>
-                <div id="sw4-frente"></div>
               </div>
-              <div className="set" id="detalle">
-                <img src="/portada/imagenes/frente.webp" width="1672" height="941" alt="" />
-                <div id="cromo"></div>
+              <div id="primer-plano">
+                <div className="set" id="detalle">
+                  <img src="/portada/imagenes/frente.webp" width="1672" height="941" alt="" />
+                </div>
               </div>
             </div>
             <img id="poster" width="1672" height="941" src="/portada/imagenes/flota.webp" alt="" fetchPriority="high" />
+            <div className="velo"></div>
             <div className="sombras"></div>
           </div>
           <div className="titulos">
