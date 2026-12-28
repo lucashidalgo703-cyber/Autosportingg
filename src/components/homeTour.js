@@ -144,14 +144,16 @@ export function mountTour(root) {
       // A single camera for all cars, shadows and reflections. On phones
       // use the tall shot for the sky and pavement behind the sharper plate.
       const fit=portrait?w*.486/940:w/1940;
-      const endX=portrait?w*.5+113*w/940:clamp(w*.7-1410*fit,w-1961*fit,0)+1197*fit;
+      const width=portrait?940/.486:1961;
       const endY=portrait?h*.572-18*w/940:h*.58-11*fit;
       const travel=ease(.04,1,u);
-      const start=Math.max(fit,Math.min(1.6,Math.max(w/1060,h/710)));
+      const start=Math.max(1.32*fit,Math.min(1.6,Math.max(w/1060,h/710)));
       const zoom=fit*Math.pow(start/fit,1-travel);
-      const ax=lerp(w*.5,endX,travel)-w*.084*Math.sin(Math.PI*travel);
-      const ay=lerp(h*.54,endY,travel)-h*.045*Math.sin(Math.PI*travel);
-      const x=ax-1197*zoom, y=ay-514*zoom;
+      // Pan within the available crop so the right edge never enters
+      // the viewport, even on a wide display or after rotating the phone.
+      const anchor=clamp((1197*start-w*.5)/(width*start-w));
+      const x=(w-width*zoom)*lerp(anchor,1,travel);
+      const y=lerp(h*.54,endY,travel)-h*.045*Math.sin(Math.PI*travel)-514*zoom;
       const wide=portrait?1-ease(.87,1,u):1;
       opacity(skyTall,portrait?1:0);
       opacity(local,wide);
@@ -161,7 +163,7 @@ export function mountTour(root) {
     if(sweep<1){
       const push=ease(10.7,13.55,pullStart);
       const k=Math.max(w/1590,h/920)*lerp(1.04+.22*push,1.04,sweep);
-      const x=w*(.5-.055*sweep), y=h*(.493+.066*push-.063*sweep);
+      const x=w*(.5-.04*sweep), y=h*(.493+.066*push-.063*sweep);
       // Counter-translate the close-up under a fixed, feathered edge.
       // The extra width covers the slanted mask at all aspect ratios.
       const edge=sweep>0?lerp(-.2*w-.25*h,w,sweep):0;
