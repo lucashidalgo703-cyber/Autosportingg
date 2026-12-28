@@ -2,7 +2,6 @@ import '../styles/index.css';
 import ClientProviders from '../components/ClientProviders';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
-import WhatsAppButton from '../components/WhatsAppButton';
 import Preloader from '../components/Preloader';
 import PublicChromeGate from '../components/PublicChromeGate';
 import AnalyticsGate from '../components/AnalyticsGate';
@@ -111,7 +110,6 @@ export default function RootLayout({ children }) {
                         <Preloader />
                         <PublicChromeGate>
                             <Navbar />
-                            <WhatsAppButton />
                         </PublicChromeGate>
                         {children}
                         <PublicChromeGate>

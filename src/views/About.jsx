@@ -43,8 +43,8 @@ const About = () => {
                         <motion.div 
                             className="about-image-wrapper"
                             style={{ aspectRatio: '4/3' }}
-                            initial={{ opacity: 0, x: -30 }}
-                            whileInView={{ opacity: 1, x: 0 }}
+                            initial={{ opacity: 0, x: '-0.75rem' }}
+                            whileInView={{ opacity: 1, x: '0rem' }}
                             viewport={{ once: true }}
                         >
                             <Image 
@@ -59,8 +59,8 @@ const About = () => {
                         
                         <motion.div 
                             className="about-text"
-                            initial={{ opacity: 0, x: 30 }}
-                            whileInView={{ opacity: 1, x: 0 }}
+                            initial={{ opacity: 0, x: '0.75rem' }}
+                            whileInView={{ opacity: 1, x: '0rem' }}
                             viewport={{ once: true }}
                         >
                             <h2 className="text-3xl font-bold text-[var(--c-ivory)] mb-6" style={{ fontFamily: 'var(--font-title)' }}>Nuestra Historia</h2>
@@ -78,7 +78,7 @@ const About = () => {
                     </div>
 
                     {/* Inspection Process */}
-                    <div className="process-section bg-[var(--c-graphite)] rounded-[var(--radius-lg)] p-8 md:p-12 mb-24 border border-[rgba(255,255,255,0.05)]">
+                    <div className="process-section bg-[var(--c-graphite)] rounded-[var(--radius-lg)] p-4 sm:p-6 lg:p-12 mb-24 border border-[rgba(255,255,255,0.05)]">
                         <div className="text-center mb-12">
                             <h2 className="text-3xl font-bold text-[var(--c-ivory)] mb-4" style={{ fontFamily: 'var(--font-title)' }}>El Proceso AutoSporting</h2>
                             <p className="text-[var(--c-ivory-muted)] max-w-2xl mx-auto">
@@ -86,7 +86,7 @@ const About = () => {
                             </p>
                         </div>
 
-                        <div className="grid md:grid-cols-3 gap-8">
+                        <div className="grid md:grid-cols-3 gap-4 lg:gap-8">
                             <motion.div 
                                 className="process-card"
                                 initial={{ opacity: 0, y: 20 }}
@@ -135,8 +135,8 @@ const About = () => {
                     <div className="grid lg:grid-cols-2 gap-12 items-center">
                         <motion.div 
                             className="about-text order-2 lg:order-1"
-                            initial={{ opacity: 0, x: -30 }}
-                            whileInView={{ opacity: 1, x: 0 }}
+                            initial={{ opacity: 0, x: '-0.75rem' }}
+                            whileInView={{ opacity: 1, x: '0rem' }}
                             viewport={{ once: true }}
                         >
                             <h2 className="text-3xl font-bold text-[var(--c-ivory)] mb-6" style={{ fontFamily: 'var(--font-title)' }}>Equipo y Postventa</h2>
@@ -150,8 +150,8 @@ const About = () => {
 
                         <motion.div 
                             className="about-image-wrapper order-1 lg:order-2"
-                            initial={{ opacity: 0, x: 30 }}
-                            whileInView={{ opacity: 1, x: 0 }}
+                            initial={{ opacity: 0, x: '0.75rem' }}
+                            whileInView={{ opacity: 1, x: '0rem' }}
                             viewport={{ once: true }}
                         >
                             <Image 
@@ -173,6 +173,12 @@ const About = () => {
                     border-bottom: var(--border-thin);
                 }
 
+                @media (max-width: 399px) {
+                    .about-hero h1 {
+                        font-size: 9vw;
+                    }
+                }
+
                 .about-image-wrapper {
                     position: relative;
                     width: 100%;
@@ -188,10 +194,17 @@ const About = () => {
                     border: var(--border-thin);
                     border-radius: var(--radius-md);
                     padding: var(--space-6);
+                    overflow-wrap: anywhere;
                     text-align: center;
                     display: flex;
                     flex-direction: column;
                     align-items: center;
+                }
+
+                @media (min-width: 768px) and (max-width: 1023px) {
+                    .process-card {
+                        padding-inline: var(--space-4);
+                    }
                 }
 
                 .process-icon {

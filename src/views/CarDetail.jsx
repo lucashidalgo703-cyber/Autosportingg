@@ -893,10 +893,10 @@ const CarDetail = () => {
                     bottom: 0;
                     left: 0;
                     right: 0;
-                    background: rgba(10, 10, 10, 0.8);
-                    backdrop-filter: blur(20px);
+                    background: rgba(10, 10, 10, 0.96);
                     padding: 1rem;
-                    z-index: 1000;
+                    padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+                    z-index: 900;
                     border-top: 1px solid rgba(255, 255, 255, 0.1);
                     box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5);
                 }
@@ -927,6 +927,14 @@ const CarDetail = () => {
                     .page-padding {
                         padding-bottom: 8rem;
                     }
+                    body:has(.mobile-cta-bar) .footer {
+                        padding-bottom: calc(8rem + env(safe-area-inset-bottom, 0px));
+                    }
+                }
+
+                @media (max-height: 450px) and (max-width: 1024px) {
+                    .mobile-cta-bar { padding-top: .5rem; padding-bottom: calc(.5rem + env(safe-area-inset-bottom, 0px)); }
+                    .btn-floating-whatsapp { padding-block: .625rem; }
                 }
 
                 @keyframes slideUp {

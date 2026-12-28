@@ -1,10 +1,11 @@
 "use client";
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Search, RotateCcw, Filter, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 const SmartFilters = ({ 
   filters, 
+  searchValue = filters.search,
   onFilterChange, 
   brands = [], 
   years = [], 
@@ -13,15 +14,35 @@ const SmartFilters = ({
   resultsCount = 0 
 }) => {
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const drawerRef = useRef(null);
+  const toggleRef = useRef(null);
 
-  // Prevent scroll when drawer is open
+  // Keep focus inside the sheet and close it when the desktop filters appear.
   useEffect(() => {
-    if (isMobileDrawerOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = 'unset';
-    }
-    return () => { document.body.style.overflow = 'unset'; };
+    if (!isMobileDrawerOpen) return;
+    const desktop = window.matchMedia('(min-width: 768px)');
+    const closeOnDesktop = () => {
+      if (desktop.matches) setIsMobileDrawerOpen(false);
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setIsMobileDrawerOpen(false);
+      if (event.key !== 'Tab') return;
+      const controls = drawerRef.current.querySelectorAll('button, select');
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (document.activeElement === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    };
+    drawerRef.current.querySelector('button').focus({ preventScroll: true });
+    desktop.addEventListener('change', closeOnDesktop);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      desktop.removeEventListener('change', closeOnDesktop);
+      document.removeEventListener('keydown', handleKeyDown);
+      if (!desktop.matches) toggleRef.current?.focus({ preventScroll: true });
+    };
   }, [isMobileDrawerOpen]);
 
   const handleChange = (e) => {
@@ -41,63 +62,63 @@ const SmartFilters = ({
   const activeFilters = Object.entries(filters).filter(([key, value]) => value !== '' && key !== 'sortBy' && key !== 'search');
   const activeCount = activeFilters.length;
 
-  const FilterSelects = () => (
+  const filterSelects = (
     <>
-      <div className="filter-item">
-        <label>Marca</label>
+      <label className="filter-item">
+        <span>Marca</span>
         <select name="brand" value={filters.brand} onChange={handleChange}>
           <option value="">Todas</option>
           {brands.map(brand => (
             <option key={brand} value={brand}>{brand}</option>
           ))}
         </select>
-      </div>
+      </label>
 
-      <div className="filter-item">
-        <label>Condición</label>
+      <label className="filter-item">
+        <span>Condición</span>
         <select name="condition" value={filters.condition} onChange={handleChange}>
           <option value="">Todas</option>
           <option value="Nuevo">0 KM</option>
           <option value="Usado">Usado</option>
         </select>
-      </div>
+      </label>
 
-      <div className="filter-item">
-        <label>Año</label>
+      <label className="filter-item">
+        <span>Año</span>
         <select name="year" value={filters.year} onChange={handleChange}>
           <option value="">Todos</option>
           {years.map(year => (
             <option key={year} value={year}>{year}</option>
           ))}
         </select>
-      </div>
+      </label>
 
       {transmissions.length > 0 && (
-        <div className="filter-item">
-          <label>Transmisión</label>
+        <label className="filter-item">
+          <span>Transmisión</span>
           <select name="transmission" value={filters.transmission} onChange={handleChange}>
             <option value="">Todas</option>
             {transmissions.map(trans => (
               <option key={trans} value={trans}>{trans}</option>
             ))}
           </select>
-        </div>
+        </label>
       )}
 
       {fuels.length > 0 && (
-        <div className="filter-item">
-          <label>Combustible</label>
+        <label className="filter-item">
+          <span>Combustible</span>
           <select name="fuel" value={filters.fuel} onChange={handleChange}>
             <option value="">Todos</option>
             {fuels.map(fuel => (
               <option key={fuel} value={fuel}>{fuel}</option>
             ))}
           </select>
-        </div>
+        </label>
       )}
 
-      <div className="filter-item">
-        <label>Ordenar por</label>
+      <label className="filter-item">
+        <span>Ordenar por</span>
         <select name="sortBy" value={filters.sortBy || ''} onChange={handleChange}>
           <option value="">Destacados</option>
           <option value="year-desc">Año: Más nuevo</option>
@@ -107,7 +128,7 @@ const SmartFilters = ({
           <option value="price-asc">Menor Precio</option>
           <option value="price-desc">Mayor Precio</option>
         </select>
-      </div>
+      </label>
     </>
   );
 
@@ -121,9 +142,10 @@ const SmartFilters = ({
           <input
             type="text"
             name="search"
-            placeholder="Buscar por marca o modelo..."
+            aria-label="Buscar por marca o modelo"
+            placeholder="Marca o modelo"
             className="search-input"
-            value={filters.search}
+            value={searchValue}
             onChange={handleChange}
           />
         </div>
@@ -131,6 +153,9 @@ const SmartFilters = ({
         {/* Mobile Filter Toggle */}
         <button 
             className="mobile-filter-toggle"
+            ref={toggleRef}
+            aria-haspopup="dialog"
+            aria-expanded={isMobileDrawerOpen}
             onClick={() => setIsMobileDrawerOpen(true)}
         >
             <Filter size={20} />
@@ -158,7 +183,7 @@ const SmartFilters = ({
 
       {/* Desktop Filters Grid */}
       <div className="desktop-filters-grid">
-        <FilterSelects />
+        {filterSelects}
       </div>
 
       {/* Results Count (Desktop) */}
@@ -179,24 +204,28 @@ const SmartFilters = ({
                 />
                 <motion.div 
                     className="mobile-drawer"
+                    ref={drawerRef}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="mobile-filters-title"
                     initial={{ y: '100%' }}
                     animate={{ y: 0 }}
                     exit={{ y: '100%' }}
-                    transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+                    transition={{ duration: 0.25, ease: 'easeOut' }}
                 >
                     <div className="drawer-header">
-                        <h3>Filtros ({activeCount})</h3>
-                        <button className="drawer-close" onClick={() => setIsMobileDrawerOpen(false)}>
+                        <h3 id="mobile-filters-title">Filtros ({activeCount})</h3>
+                        <button className="drawer-close" aria-label="Cerrar filtros" onClick={() => setIsMobileDrawerOpen(false)}>
                             <X size={24} />
                         </button>
                     </div>
                     
                     <div className="drawer-content">
-                        <FilterSelects />
+                        {filterSelects}
                     </div>
 
                     <div className="drawer-footer">
-                        {activeCount > 0 && (
+                        {(activeCount > 0 || searchValue || filters.sortBy) && (
                             <button className="btn btn-outline" onClick={handleClearAll}>
                                 Limpiar
                             </button>
@@ -230,6 +259,7 @@ const SmartFilters = ({
         .search-box {
             position: relative;
             flex: 1;
+            min-width: 0;
         }
 
         .search-icon {
@@ -261,6 +291,7 @@ const SmartFilters = ({
         /* Mobile Filter Toggle */
         .mobile-filter-toggle {
             display: flex;
+            flex-shrink: 0;
             align-items: center;
             gap: var(--space-2);
             padding: 0 var(--space-4);
@@ -273,8 +304,18 @@ const SmartFilters = ({
             transition: all 0.2s ease;
         }
 
-        @media (min-width: 768px) {
+        @media (max-width: 420px) {
+            .search-bar-container { gap: var(--space-2); }
+            .search-icon { left: var(--space-2); }
+            .search-input { padding-inline: 2.125rem var(--space-2); }
             .mobile-filter-toggle {
+                gap: var(--space-1);
+                padding-inline: var(--space-2);
+            }
+        }
+
+        @media (min-width: 768px) {
+            .mobile-filter-toggle, .filters-wrapper .drawer-overlay, .filters-wrapper .mobile-drawer {
                 display: none;
             }
         }
@@ -321,11 +362,12 @@ const SmartFilters = ({
 
         .filter-item {
             display: flex;
+            min-width: 0;
             flex-direction: column;
             gap: 0.35rem;
         }
 
-        .filter-item label {
+        .filter-item > span {
             display: block;
             font-size: 0.75rem;
             color: var(--c-ivory-muted);
@@ -374,6 +416,8 @@ const SmartFilters = ({
 
         .chip {
             display: inline-flex;
+            max-width: 100%;
+            overflow-wrap: anywhere;
             align-items: center;
             gap: var(--space-2);
             padding: 4px 10px;
@@ -386,6 +430,7 @@ const SmartFilters = ({
         }
 
         .chip button {
+            flex-shrink: 0;
             background: none;
             border: none;
             color: var(--c-ivory-muted);
@@ -435,7 +480,7 @@ const SmartFilters = ({
             inset: 0;
             background-color: rgba(0, 0, 0, 0.6);
             backdrop-filter: blur(4px);
-            z-index: 100;
+            z-index: 1100;
         }
 
         .mobile-drawer {
@@ -444,10 +489,11 @@ const SmartFilters = ({
             left: 0;
             width: 100%;
             max-height: 90vh;
+            max-height: 90dvh;
             background-color: var(--c-graphite);
             border-top-left-radius: var(--radius-xl);
             border-top-right-radius: var(--radius-xl);
-            z-index: 101;
+            z-index: 1101;
             display: flex;
             flex-direction: column;
             border-top: var(--border-thin);
@@ -470,6 +516,8 @@ const SmartFilters = ({
         }
 
         .drawer-close {
+            min-width: 44px;
+            min-height: 44px;
             background: none;
             border: none;
             color: var(--c-ivory-muted);
@@ -479,6 +527,8 @@ const SmartFilters = ({
         .drawer-content {
             padding: var(--space-5);
             overflow-y: auto;
+            min-height: 0;
+            overscroll-behavior: contain;
             display: flex;
             flex-direction: column;
             gap: var(--space-5);
@@ -486,10 +536,26 @@ const SmartFilters = ({
 
         .drawer-footer {
             padding: var(--space-5);
+            padding-bottom: calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
             border-top: var(--border-thin);
             display: flex;
             gap: var(--space-3);
             background-color: var(--c-carbon);
+        }
+
+        .drawer-footer .btn {
+            min-height: 44px;
+            min-width: 0;
+            padding-inline: var(--space-3);
+            white-space: normal;
+        }
+
+        .drawer-footer .btn-primary { flex: 1; }
+
+        @media (max-height: 450px) {
+            .drawer-header, .drawer-footer { padding-block: 0.5rem; }
+            .drawer-footer { padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px)); }
+            .drawer-content { padding-block: 0.75rem; gap: 0.75rem; }
         }
         
         .btn-outline {

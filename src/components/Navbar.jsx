@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import Image from 'next/image';
+import WhatsAppButton from './WhatsAppButton';
 import { Menu, X, Heart } from 'lucide-react';
 import { useFavorites } from '../context/FavoritesContext';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -13,21 +14,19 @@ const Navbar = () => {
   const pathname = usePathname();
 
   useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && isOpen) {
-        setIsOpen(false);
-      }
+    if (!isOpen) return;
+    const desktop = window.matchMedia('(min-width: 851px)');
+    const closeOnDesktop = () => {
+      if (desktop.matches) setIsOpen(false);
     };
-
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-      document.addEventListener('keydown', handleKeyDown);
-    } else {
-      document.body.style.overflow = 'unset';
-    }
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setIsOpen(false);
+    };
+    desktop.addEventListener('change', closeOnDesktop);
+    document.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.body.style.overflow = 'unset';
+      desktop.removeEventListener('change', closeOnDesktop);
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen]);
@@ -39,7 +38,7 @@ const Navbar = () => {
       opacity: 0,
       y: -20,
       transition: {
-        staggerChildren: 0.05,
+        staggerChildren: 0.02,
         staggerDirection: -1
       }
     },
@@ -47,8 +46,7 @@ const Navbar = () => {
       opacity: 1,
       y: 0,
       transition: {
-        staggerChildren: 0.1,
-        delayChildren: 0.2
+        staggerChildren: 0.035
       }
     }
   };
@@ -61,7 +59,7 @@ const Navbar = () => {
   return (
     <header className="navbar">
       <div className="container navbar-content">
-        <Link href="/" className="logo">
+        <Link href="/" className="logo" onClick={() => setIsOpen(false)}>
           <Image src="/logo-header-final-user.png" alt="AutoSporting" width={220} height={60} className="navbar-logo-img" style={{ width: 'auto', height: '100%' }} priority />
         </Link>
 
@@ -73,7 +71,7 @@ const Navbar = () => {
           <Link href="/nosotros" className={`nav-link ${isActive('/nosotros') ? 'active' : ''}`}>Nosotros</Link>
           <Link href="/contacto" className={`nav-link ${isActive('/contacto') ? 'active' : ''}`}>Contacto</Link>
 
-          <Link href="/favoritos" className={`nav-link flex items-center gap-1 ${isActive('/favoritos') ? 'active' : ''}`} style={{ position: 'relative' }}>
+          <Link href="/favoritos" aria-label="Favoritos" className={`nav-link flex items-center gap-1 ${isActive('/favoritos') ? 'active' : ''}`} style={{ position: 'relative' }}>
             <Heart size={20} fill={isActive('/favoritos') ? "var(--color-primary)" : "none"} color={isActive('/favoritos') ? "var(--color-primary)" : "currentColor"} />
             {favorites.length > 0 && (
               <span className="favorites-badge">{favorites.length}</span>
@@ -81,6 +79,8 @@ const Navbar = () => {
           </Link>
 
         </nav>
+
+        <WhatsAppButton />
 
         {/* Mobile Menu Toggle */}
         <button 
@@ -136,6 +136,10 @@ const Navbar = () => {
       </div>
 
       <style>{`
+        /* Keep the viewport as the scroll container for the sticky header. */
+        html:has(.navbar), body:has(.navbar) { overflow-x: clip; }
+        html:has(.mobile-nav, .mobile-drawer, .lightbox-overlay) { overflow: hidden; }
+
         .navbar {
           background-color: var(--c-carbon);
           position: sticky;
@@ -154,9 +158,12 @@ const Navbar = () => {
           width: 100%;
         }
 
-        .logo {
+        .navbar .logo {
           display: flex;
           align-items: center;
+          min-width: 0;
+          height: clamp(36px, 4.4vw, 50px);
+          max-width: 48vw;
           transition: transform 0.3s ease;
         }
         
@@ -164,14 +171,9 @@ const Navbar = () => {
             transform: scale(1.02);
         }
 
-        .navbar-logo-img {
-          height: 38px; 
-          width: auto;
+        .navbar .navbar-logo-img {
+          max-width: 100%;
           object-fit: contain;
-        }
-        
-        @media (min-width: 768px) {
-            .navbar-logo-img { height: 50px; }
         }
 
         .desktop-nav {
@@ -203,6 +205,9 @@ const Navbar = () => {
 
         .mobile-toggle {
           display: none;
+          flex: none;
+          min-width: 44px;
+          min-height: 44px;
           background: rgba(255,255,255,0.05);
           border: 1px solid rgba(255,255,255,0.1);
           border-radius: 8px;
@@ -228,7 +233,10 @@ const Navbar = () => {
           border-bottom: var(--border-thin);
           box-shadow: var(--shadow-xl);
           max-height: calc(100vh - var(--header-height));
+          max-height: calc(100dvh - var(--header-height));
           overflow-y: auto;
+          overscroll-behavior: contain;
+          padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
         }
 
         .mobile-nav a {
@@ -311,7 +319,11 @@ const Navbar = () => {
 
         @media (max-width: 850px) {
           .desktop-nav { display: none; }
-          .mobile-toggle { display: block; }
+          .mobile-toggle { display: grid; place-items: center; }
+        }
+
+        @media (max-height: 450px) and (max-width: 1024px) {
+          body:has(.navbar):not(:has(.as-tour)) { --header-height: 56px; }
         }
       `}</style>
     </header>

@@ -45,7 +45,7 @@ const WhatsAppButton = () => {
                     position: fixed;
                     bottom: 30px;
                     right: 30px;
-                    z-index: 9999;
+                    z-index: 800;
                     display: flex;
                     align-items: center;
                     justify-content: center;
@@ -108,15 +108,30 @@ const WhatsAppButton = () => {
                     transform: rotate(-10deg) scale(1.1);
                 }
 
-                @media (max-width: 768px) {
+                body:has(.mobile-nav, .mobile-drawer, .lightbox-overlay) .whatsapp-container {
+                    display: none;
+                }
+
+                @media (max-width: 1024px) {
+                    body:has(.mobile-cta-bar) .whatsapp-container { display: none; }
+                }
+
+                @media (prefers-reduced-motion: reduce) {
+                    .whatsapp-float::before { animation: none; }
+                }
+
+                @media (max-width: 850px) {
                     .whatsapp-container {
-                        bottom: 20px;
-                        right: 20px;
+                        position: static;
+                        margin-left: auto;
+                        margin-right: 12px;
                     }
                     .whatsapp-float {
-                        width: 50px;
-                        height: 50px;
+                        width: 44px;
+                        height: 44px;
+                        box-shadow: none;
                     }
+                    .whatsapp-float::before { animation: none; }
                     .whatsapp-float svg {
                         width: 26px;
                         height: 26px;

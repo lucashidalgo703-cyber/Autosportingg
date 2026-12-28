@@ -1,6 +1,6 @@
 "use client";
-import { useState, useMemo, useEffect, Suspense } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useState, useMemo, useEffect, useRef, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import SmartFilters from '../components/SmartFilters';
 import CarCard from '../components/CarCard';
 import { useCars } from '../hooks/useCars';
@@ -11,8 +11,9 @@ import { normalizeBrand, normalizeFuel } from '../lib/formatters';
 
 const CatalogContent = () => {
     const { cars, loading, error } = useCars();
-    const router = useRouter();
     const searchParams = useSearchParams();
+    const [pendingParams, setPendingParams] = useState(null);
+    const searchTimer = useRef(null);
 
     // Read filters from URL
     const filters = useMemo(() => {
@@ -28,66 +29,65 @@ const CatalogContent = () => {
         };
     }, [searchParams]);
 
-    const pageFromUrl = parseInt(searchParams.get('page')) || 1;
-    const [currentPage, setCurrentPage] = useState(pageFromUrl);
+    const currentPage = Math.max(1, parseInt(searchParams.get('page'), 10) || 1);
     const itemsPerPage = 9;
 
     useEffect(() => {
-        const p = parseInt(searchParams.get('page')) || 1;
-        if (p !== currentPage) {
-            setCurrentPage(p);
-        }
+        setPendingParams(pending => pending?.toString() === searchParams.toString() ? null : pending);
     }, [searchParams]);
 
     useEffect(() => {
         const handlePopState = () => {
-            const urlParams = new URLSearchParams(window.location.search);
-            const p = parseInt(urlParams.get('page')) || 1;
-            setCurrentPage(p);
+            clearTimeout(searchTimer.current);
+            setPendingParams(null);
         };
         window.addEventListener('popstate', handlePopState);
-        return () => window.removeEventListener('popstate', handlePopState);
+        return () => {
+            clearTimeout(searchTimer.current);
+            window.removeEventListener('popstate', handlePopState);
+        };
     }, []);
 
-    const handleFilterChange = (name, value) => {
-        const params = new URLSearchParams(searchParams);
-
-        if (name === 'reset') {
-            const currentType = params.get('type');
-            // Keep type if we came from CategoryNav, or just clear all? Let's clear all.
-            params.forEach((_, key) => {
-                params.delete(key);
-            });
+    // Filtering is client-side. Sync with Next's history without requesting the page on each edit.
+    const updateQuery = (params, isSearch = false) => {
+        clearTimeout(searchTimer.current);
+        const query = params.toString();
+        const url = query ? `/catalogo?${query}` : '/catalogo';
+        setPendingParams(params);
+        if (isSearch) {
+            searchTimer.current = setTimeout(() => {
+                const search = params.get('search');
+                if (search) trackEvent('search_inventory', { query: search });
+                window.history.replaceState(null, '', url);
+            }, 220);
         } else {
-            if (value) {
-                params.set(name, value);
-            } else {
-                params.delete(name);
-            }
+            window.history.pushState(null, '', url);
         }
+    };
+
+    const handleFilterChange = (name, value) => {
+        const params = name === 'reset' ? new URLSearchParams() : new URLSearchParams(pendingParams ?? searchParams);
+        if (value) params.set(name, value);
+        else params.delete(name);
 
         // Reset page on any filter change
-        setCurrentPage(1);
         params.delete('page');
 
         // Analytics
-        if (name === 'search' && value) {
-            trackEvent('search_inventory', { query: value });
-        } else if (name !== 'reset') {
-            trackEvent('apply_filter', { filterName: name, filterValue: value });
-        } else {
+        if (name === 'reset') {
             trackEvent('apply_filter', { filterName: 'reset_all' });
+        } else if (name !== 'search') {
+            trackEvent('apply_filter', { filterName: name, filterValue: value });
         }
 
-        router.push(`/catalogo?${params.toString()}`, { scroll: false });
+        updateQuery(params, name === 'search');
     };
 
     const handlePageChange = (newPage) => {
         if (newPage < 1 || newPage > totalPages || newPage === currentPage) return;
-        setCurrentPage(newPage);
-        const params = new URLSearchParams(searchParams ? searchParams.toString() : '');
+        const params = new URLSearchParams(pendingParams ?? searchParams);
         params.set('page', String(newPage));
-        router.push(`/catalogo?${params.toString()}`, { scroll: false });
+        updateQuery(params);
 
         if (typeof window !== 'undefined') {
             const catalogContainer = document.getElementById('main-content');
@@ -233,6 +233,7 @@ const CatalogContent = () => {
             >
                 <SmartFilters
                     filters={filters}
+                    searchValue={pendingParams ? pendingParams.get('search') || '' : filters.search}
                     onFilterChange={handleFilterChange}
                     brands={brands}
                     years={years}
@@ -261,6 +262,7 @@ const CatalogContent = () => {
                             <motion.div
                                 key={car._id || car.id}
                                 layout
+                                layoutDependency={paginatedCars}
                                 initial={{ opacity: 0, y: 30 }}
                                 animate={{ opacity: 1, y: 0 }}
                                 exit={{ opacity: 0, scale: 0.95 }}
@@ -287,7 +289,7 @@ const CatalogContent = () => {
 
             {/* Pagination Controls */}
             {totalPages > 1 && (
-                <div className="pagination">
+                <div className={totalPages > 3 ? "pagination many-pages" : "pagination"}>
                     <button
                         type="button"
                         className="pagination-btn"
@@ -298,6 +300,7 @@ const CatalogContent = () => {
                         <ChevronLeft size={20} />
                     </button>
 
+                    <span className="pagination-summary" aria-live="polite">Página {currentPage} de {totalPages}</span>
                     <div className="pagination-numbers">
                         {Array.from({ length: totalPages }).map((_, i) => {
                             const pageNum = i + 1;
@@ -373,6 +376,8 @@ const CatalogContent = () => {
                 .catalog-container {
                     width: 100%;
                     max-width: 1440px;
+                    scroll-margin-top: var(--header-height);
+                    padding-top: 1.5rem;
                     margin-inline: auto;
                     padding-inline: 16px;
                 }
@@ -391,7 +396,7 @@ const CatalogContent = () => {
 
                 .cars-grid {
                     display: grid;
-                    grid-template-columns: 1fr;
+                    grid-template-columns: minmax(0, 1fr);
                     gap: 16px;
                 }
 
@@ -405,14 +410,14 @@ const CatalogContent = () => {
 
                 @media (min-width: 640px) {
                     .cars-grid {
-                        grid-template-columns: repeat(2, 1fr);
+                        grid-template-columns: repeat(2, minmax(0, 1fr));
                         gap: 20px;
                     }
                 }
 
                 @media (min-width: 900px) {
                     .cars-grid {
-                        grid-template-columns: repeat(3, 1fr);
+                        grid-template-columns: repeat(3, minmax(0, 1fr));
                         gap: 24px;
                     }
                 }
@@ -543,6 +548,15 @@ const CatalogContent = () => {
                 .pagination-ellipsis {
                     color: var(--c-ivory-muted);
                     padding: 0 4px;
+                }
+
+                .pagination-summary { display: none; }
+
+                @media (max-width: 479px) {
+                    .pagination { gap: var(--space-2); }
+                    .many-pages .pagination-numbers { display: none; }
+                    .many-pages .pagination-summary { display: block; }
+                    .pagination-btn, .pagination-number { width: 44px; height: 44px; }
                 }
             `}</style>
         </main>

@@ -5,29 +5,32 @@ import toast from 'react-hot-toast';
 const FavoritesContext = createContext();
 
 export const FavoritesProvider = ({ children }) => {
-    const [favorites, setFavorites] = useState(() => {
-        if (typeof window === 'undefined') return [];
-        try {
-            const saved = window.localStorage.getItem('autosporting_favorites');
-            return saved ? JSON.parse(saved) : [];
-        } catch (error) {
-            console.error("Error loading favorites:", error);
-            return [];
-        }
-    });
-
+    // Render the same empty badge on the server and during hydration.
+    const [storedFavorites, setFavorites] = useState(null);
+    const favorites = storedFavorites ?? [];
     useEffect(() => {
         try {
-            localStorage.setItem('autosporting_favorites', JSON.stringify(favorites));
+            const saved = JSON.parse(window.localStorage.getItem('autosporting_favorites') || '[]');
+            setFavorites(Array.isArray(saved) ? saved : []);
+        } catch (error) {
+            console.error("Error loading favorites:", error);
+        }
+    }, []);
+
+    useEffect(() => {
+        if (storedFavorites === null) return;
+        try {
+            localStorage.setItem('autosporting_favorites', JSON.stringify(storedFavorites));
         } catch (error) {
             console.error("Error saving favorites:", error);
         }
-    }, [favorites]);
+    }, [storedFavorites]);
 
     const toggleFavorite = (id) => {
         if (!id) return;
         const stringId = id.toString();
-        setFavorites(prev => {
+        setFavorites(previous => {
+            const prev = previous ?? [];
             if (prev.includes(stringId)) {
                 toast.success('Eliminado de favoritos');
                 return prev.filter(fId => fId !== stringId);

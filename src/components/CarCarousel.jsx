@@ -1,28 +1,67 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import useEmblaCarousel from 'embla-carousel-react';
 import AutoScroll from 'embla-carousel-auto-scroll';
 import CarCard from './CarCard';
 import { CAROUSEL_IMAGE_SIZES } from '../lib/vehicleImageSizes';
 
 const CarCarousel = ({ cars }) => {
+    const [autoScroll] = useState(() => AutoScroll({
+        playOnInit: false,
+        speed: 1.2,
+        direction: 'forward',
+        stopOnInteraction: false,
+        stopOnMouseEnter: false,
+        startDelay: 0
+    }));
     const [emblaRef, emblaApi] = useEmblaCarousel({
         loop: true,
         align: 'start',
         skipSnaps: true,
         dragFree: true
-    }, [
-        AutoScroll({
-            speed: 1.2, // Slightly faster, very smooth
-            direction: 'forward',
-            stopOnInteraction: false,
-            stopOnMouseEnter: false,
-            startDelay: 0
-        })
-    ]);
+    }, [autoScroll]);
 
-    // Always double the list to ensure Embla has enough room to loop seamlessly
-    // even with larger cards, avoiding any "pre-loading" or gap sensation.
-    const displayCars = cars.length > 0 ? [...cars, ...cars] : cars;
+    useEffect(() => {
+        if (!emblaApi) return;
+
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+        let inView = !('IntersectionObserver' in window);
+        const canPlay = () => inView && !document.hidden && !reducedMotion.matches
+            && emblaApi.scrollSnapList().length > 1;
+        const syncPlayback = () => {
+            if (canPlay()) autoScroll.play();
+            else autoScroll.stop();
+        };
+        // Embla can restart itself after a drag or focus change. Its play
+        // event fires before the timer is armed, so stop it after that call.
+        const checkRestart = () => {
+            if (!canPlay()) queueMicrotask(() => {
+                if (!canPlay()) autoScroll.stop();
+            });
+        };
+        const observer = inView ? null : new IntersectionObserver(entries => {
+            inView = entries[entries.length - 1].isIntersecting;
+            syncPlayback();
+        });
+        observer?.observe(emblaApi.rootNode());
+        emblaApi.on('reInit', syncPlayback);
+        emblaApi.on('autoScroll:play', checkRestart);
+        document.addEventListener('visibilitychange', syncPlayback);
+        reducedMotion.addEventListener('change', syncPlayback);
+        syncPlayback();
+
+        return () => {
+            observer?.disconnect();
+            emblaApi.off('reInit', syncPlayback);
+            emblaApi.off('autoScroll:play', checkRestart);
+            document.removeEventListener('visibilitychange', syncPlayback);
+            reducedMotion.removeEventListener('change', syncPlayback);
+            autoScroll.stop();
+        };
+    }, [emblaApi, autoScroll]);
+
+    // At the widest breakpoint five 30% slides already cover the viewport
+    // with a full slide to spare for Embla's loop.
+    const displayCars = cars.length < 5 ? [...cars, ...cars] : cars;
 
     return (
         <div className="relative group">

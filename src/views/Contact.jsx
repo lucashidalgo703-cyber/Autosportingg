@@ -121,13 +121,13 @@ const Contact = () => {
                 </section>
 
                 <div className="container max-w-6xl mx-auto px-4 py-16">
-                    <div className="grid lg:grid-cols-2 gap-12 lg:gap-20">
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20">
                         
                         {/* Contact Info */}
                         <motion.div 
                             className="contact-info flex flex-col gap-8"
-                            initial={{ opacity: 0, x: -30 }}
-                            animate={{ opacity: 1, x: 0 }}
+                            initial={{ opacity: 0, x: '-0.75rem' }}
+                            animate={{ opacity: 1, x: '0rem' }}
                             transition={{ delay: 0.3 }}
                         >
                             <div className="info-blocks flex flex-col gap-6">
@@ -186,8 +186,8 @@ const Contact = () => {
                         {/* Contact Form */}
                         <motion.div 
                             className="form-wrapper"
-                            initial={{ opacity: 0, x: 30 }}
-                            animate={{ opacity: 1, x: 0 }}
+                            initial={{ opacity: 0, x: '0.75rem' }}
+                            animate={{ opacity: 1, x: '0rem' }}
                             transition={{ delay: 0.4 }}
                         >
                             <div className="form-card">
@@ -348,13 +348,14 @@ const Contact = () => {
                     color: var(--c-ivory-muted);
                     font-size: 0.95rem;
                     line-height: 1.5;
+                    overflow-wrap: anywhere;
                 }
 
                 .form-card {
                     background: var(--c-graphite);
                     border: var(--border-thin);
                     border-radius: var(--radius-lg);
-                    padding: var(--space-6) var(--space-8);
+                    padding: var(--space-6) clamp(1rem, 5vw, var(--space-8));
                 }
 
                 .form-group {
