@@ -24,11 +24,15 @@ const CarCarousel = ({ cars }) => {
         if (!emblaApi) return;
 
         const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+        const track = emblaApi.containerNode();
         let inView = !('IntersectionObserver' in window);
         const canPlay = () => inView && !document.hidden && !reducedMotion.matches
             && emblaApi.scrollSnapList().length > 1;
         const syncPlayback = () => {
-            if (canPlay()) autoScroll.play();
+            const playing = canPlay();
+            // Composite the moving track once instead of repainting sharpened photos every frame.
+            track.style.willChange = playing ? 'transform' : '';
+            if (playing) autoScroll.play();
             else autoScroll.stop();
         };
         // Embla can restart itself after a drag or focus change. Its play
@@ -51,6 +55,7 @@ const CarCarousel = ({ cars }) => {
 
         return () => {
             observer?.disconnect();
+            track.style.willChange = '';
             emblaApi.off('reInit', syncPlayback);
             emblaApi.off('autoScroll:play', checkRestart);
             document.removeEventListener('visibilitychange', syncPlayback);
