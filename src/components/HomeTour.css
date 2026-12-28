@@ -224,7 +224,8 @@ body:has(.as-tour:not(.solid)) .navbar {
 .as-tour #primer-plano.revelando{
   width:calc(120% + 25svh);
   background:linear-gradient(#030a15,#07162c 42%,#0a1420 60%,#02060f);
-  mask-image:linear-gradient(102deg,transparent,#000 11%);
+  /* El borde izquierdo debe quedar transparente también abajo, en vertical. */
+  mask-image:linear-gradient(101deg,transparent 20svh,#000 calc(20svh + 19vw));
   will-change:transform;
 }
 .as-tour #retroceso{visibility:hidden}
